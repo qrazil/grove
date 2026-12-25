@@ -1,0 +1,26 @@
+@@ diff tests/oracle/fixtures/diff/commit.diff
+comment 0 0 0 33
+spell 0 0 0 33
+comment 1 0 1 1
+spell 1 0 1 1
+comment 2 0 2 16
+spell 2 0 2 16
+function 3 0 3 4
+variable.parameter 3 5 3 10
+string.special.path 3 11 3 18
+keyword 4 0 4 5
+constant 4 6 4 13
+punctuation.special 4 13 4 15
+constant 4 15 4 22
+number 4 23 4 29
+diff.minus 5 0 5 7
+punctuation.special 5 0 5 3
+string.special.path 5 4 5 7
+diff.plus 6 0 6 7
+punctuation.special 6 0 6 3
+string.special.path 6 4 6 7
+attribute 7 0 7 11
+diff.minus 8 0 8 2
+punctuation.special 8 0 8 1
+diff.plus 9 0 9 2
+punctuation.special 9 0 9 1

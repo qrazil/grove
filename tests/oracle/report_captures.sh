@@ -19,6 +19,10 @@ case "$lang" in
     javascript) pattern='*.js' ;;
     typescript) pattern='*.ts' ;;
     yaml) pattern='*.y*ml' ;;
+    ini) pattern='*.ini' ;;
+    diff) pattern='*.patch' ;;
+    make) pattern='Makefile' ;;
+    dockerfile) pattern='Dockerfile*' ;;
     *) echo "unknown language $lang" >&2; exit 2 ;;
 esac
 work=$(mktemp -d)

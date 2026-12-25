@@ -1,0 +1,12 @@
+@@ diff tests/oracle/fixtures/diff/plain.diff
+diff.minus 0 0 0 9
+punctuation.special 0 0 0 3
+string.special.path 0 4 0 9
+diff.plus 1 0 1 9
+punctuation.special 1 0 1 3
+string.special.path 1 4 1 9
+attribute 2 0 2 15
+diff.minus 4 0 4 12
+punctuation.special 4 0 4 1
+diff.plus 5 0 5 21
+punctuation.special 5 0 5 1

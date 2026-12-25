@@ -10,6 +10,7 @@
  *   (#eq? @a "x")  (#eq? @a @b)  (#not-eq? ..)  (#any-eq? ..)  (#match? @a "re")  (#lua-match? @a "pat")
  *   (#any-of? @a "x" "y")  (#has-ancestor? @a type ...)  (#has-parent? @a type ...)  and their `not-` forms
  *   (#set! key value)  (#offset! @a rows cols rows cols)     directives
+ *   (#trim! @a)        without its trailing blank lines (nvim's other arguments are not done)
  *   (ERROR)            the nodes where the parser recovered
  *
  * The tree a query sees is the visible one: hidden nodes (rules that start with `_`, repeats, inlined
@@ -104,6 +105,8 @@ pub type Query {
     List<int> pattern_root = [];
     List<List<int>> pattern_predicates = [];
     List<List<int>> pattern_offsets = [];
+    /// per pattern: the capture `#trim!` names, or -1
+    List<int> pattern_trims = [];
     List<str> predicate_name = [];
     List<List<str>> predicate_arguments = [];
     List<List<int>> predicate_kinds = [];
@@ -396,6 +399,8 @@ void Query.parse_predicate(int pattern) {
             }
             pattern_offsets[pattern] = offset;
         }
+    } else if (name == "trim!" && arguments.size() == 1) {
+        pattern_trims[pattern] = capture_id(arguments[0]);
     } else {
         if (name.contains("has-ancestor") || name.contains("has-parent")) {
             needs_ancestors = true;
@@ -577,6 +582,7 @@ pub Query parse(str source) {
         query.pattern_predicates.push([]);
         query.pattern_ranges.push([]);
         query.pattern_offsets.push([]);
+        query.pattern_trims.push(-1);
         Map<str, str> own = {};
         query.properties.push(own);
         int root = query.parse_pattern(pattern);
@@ -1041,7 +1047,7 @@ void Run.emit(int pattern, List<Cap> binding) {
     }
     List<int> offsets = query.pattern_offsets[pattern];
     for (Cap cap in binding) {
-        Found one = Found(query.capture_names[cap.capture], cap.start, cap.stop, pattern);
+        Found one = Found(query.capture_names[cap.capture], cap.start, stop_for(pattern, cap.capture, cap.start, cap.stop), pattern);
         one.node = cap.node;
         one.match_id = matches;
         if (offsets.size() == 5 && offsets[0] == cap.capture) {
@@ -1049,6 +1055,25 @@ void Run.emit(int pattern, List<Cap> binding) {
         }
         found.push(one);
     }
+}
+
+// where a capture ends: with `#trim!` (as nvim's default) at the end of its last line that is not blank
+int Run.stop_for(int pattern, int capture, int start, int stop) {
+    if (query.pattern_trims[pattern] != capture) {
+        return stop;
+    }
+    int end_at = stop;
+    int cursor = stop;
+    while (cursor > start) {
+        int code = text.byte_at(cursor - 1);
+        if (code == 10) {
+            end_at = cursor - 1;
+        } else if (code != 32 && (code < 9 || code > 13)) {
+            break;
+        }
+        cursor = cursor - 1;
+    }
+    return end_at;
 }
 
 // a pattern that only checks the type: its captures without building a match
@@ -1073,7 +1098,7 @@ void Run.emit_simple(int pattern, View view, str type_name, bool is_named_view) 
     List<int> offsets = query.pattern_offsets[pattern];
     for (int capture in query.node_captures[root]) {
         matches = matches + 1;
-        Found one = Found(query.capture_names[capture], view.start, view.stop, pattern);
+        Found one = Found(query.capture_names[capture], view.start, stop_for(pattern, capture, view.start, view.stop), pattern);
         one.node = view.node;
         one.match_id = matches;
         if (offsets.size() == 5 && offsets[0] == capture) {

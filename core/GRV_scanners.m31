@@ -1,6 +1,7 @@
 /* The scanners grove has, by the name of the grammar. */
 
 import core.GRV_scan;
+import core.GRV_scan_dockerfile;
 import core.GRV_scan_js;
 import core.GRV_scan_lua;
 import core.GRV_scan_python;
@@ -29,6 +30,10 @@ pub Option<GRV_scan.Scanner> for_language(str name) {
     if (name == "yaml") {
         GRV_scan.Scanner yaml = GRV_scan_yaml.YamlScanner();
         return Option<GRV_scan.Scanner>.Some(yaml);
+    }
+    if (name == "dockerfile") {
+        GRV_scan.Scanner dockerfile = GRV_scan_dockerfile.DockerfileScanner();
+        return Option<GRV_scan.Scanner>.Some(dockerfile);
     }
     return Option<GRV_scan.Scanner>.None;
 }

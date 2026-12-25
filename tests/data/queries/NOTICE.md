@@ -40,3 +40,8 @@ another language.
 
 `yaml.scm`, `folds/yaml.scm`, `indents/yaml.scm` and `injections/yaml.scm` are `queries/yaml/*.scm` of nvim-treesitter,
 and `textobjects/yaml.scm` is the file of nvim-treesitter-textobjects, at the commits above. Unchanged.
+## ini, diff, make, dockerfile
+
+From the same two repositories and commits as above, unchanged except that `make.scm` has one pattern added
+at its end, for the `)` of `$(shell ...)` (the reason is there). Neither repository has an indents file for
+them; dockerfile has no folds file, and only dockerfile has a textobjects file.

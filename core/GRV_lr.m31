@@ -17,7 +17,10 @@
  *
  * Extra rules that are non-terminals (a comment made of several tokens) are
  * added to every state's closure with every terminal as lookahead, and their
- * goto is the state itself.
+ * goto is the state itself, also where a rule uses them by name. As in
+ * tree-sitter, a production of such an extra is left out where the state already
+ * shifts its first terminal for another rule (ini: the line break that ends a
+ * setting is not a blank line).
  *
  * A table entry is one int, `symbol * 2^24 + action`, sorted, so a lookup is a
  * binary search over a state's run; action = `argument * 4 + kind`. */
@@ -124,6 +127,8 @@ type Gen {
     Map<str, List<int>> core_empties = {};
     List<int> mark = [];
     int epoch = 0;
+    // the epoch of the closure that leaves the production out, per production
+    List<int> left_out = [];
     List<int> scratch = [];
     bool is_scratch_nullable = false;
     int accept_prod = 0;
@@ -180,7 +185,28 @@ void Gen.compute_first() {
     }
 }
 
-// the non-terminals reachable from the kernel's next symbols (and the extra rules)
+// push the non-terminals not marked in this epoch that are reachable from `stack`, marking terminals too
+void Gen.reach(List<int> stack, List<int> out) {
+    while (stack.size() > 0) {
+        int symbol = stack.pop();
+        if (mark[symbol] == epoch) {
+            continue;
+        }
+        mark[symbol] = epoch;
+        if (symbol < term_count) {
+            continue;
+        }
+        out.push(symbol);
+        for (int prod in prods_of[symbol]) {
+            if (lang.prod_length[prod] > 0 && left_out[prod] != epoch) {
+                stack.push(lang.step_symbol[lang.prod_start[prod]]);
+            }
+        }
+    }
+}
+
+/* The non-terminals reachable from the kernel's next symbols, and the extra rules. A production of an extra
+ * whose first terminal is already shifted without it gets the closure's epoch in `left_out`. */
 List<int> Gen.closure_nts(List<int> items) {
     epoch = epoch + 1;
     List<int> out = [];
@@ -192,22 +218,24 @@ List<int> Gen.closure_nts(List<int> items) {
             stack.push(lang.step_symbol[lang.prod_start[prod] + dot]);
         }
     }
+    reach(stack, out);
     for (int extra in lang.extra_nts) {
-        stack.push(extra);
-    }
-    while (stack.size() > 0) {
-        int symbol = stack.pop();
-        if (symbol < term_count || mark[symbol] == epoch) {
+        if (mark[extra] == epoch) {
             continue;
         }
-        mark[symbol] = epoch;
-        out.push(symbol);
-        for (int prod in prods_of[symbol]) {
+        for (int prod in prods_of[extra]) {
             if (lang.prod_length[prod] > 0) {
-                stack.push(lang.step_symbol[lang.prod_start[prod]]);
+                int first_symbol = lang.step_symbol[lang.prod_start[prod]];
+                if (first_symbol < term_count && mark[first_symbol] == epoch) {
+                    left_out[prod] = epoch;
+                }
             }
         }
     }
+    for (int extra in lang.extra_nts) {
+        stack.push(extra);
+    }
+    reach(stack, out);
     return out;
 }
 
@@ -281,6 +309,9 @@ void Gen.core_info(str core_key, List<int> items) {
     }
     for (int symbol in closure_nts(items)) {
         for (int prod in prods_of[symbol]) {
+            if (left_out[prod] == epoch) {
+                continue;
+            }
             all_items.push(prod * ITEM_SPAN);
             if (lang.prod_length[prod] == 0) {
                 empties.push(prod);
@@ -425,7 +456,7 @@ void Gen.build_lr1() {
         }
         for (int symbol in closure_nts(items)) {
             for (int prod in prods_of[symbol]) {
-                if (lang.prod_length[prod] > 0) {
+                if (lang.prod_length[prod] > 0 && left_out[prod] != epoch) {
                     int first_symbol = lang.step_symbol[lang.prod_start[prod]];
                     int slot = bucket_of.get(first_symbol).or(-1);
                     if (slot < 0) {
@@ -445,6 +476,9 @@ void Gen.build_lr1() {
         edge_symbol[state] = [];
         edge_to[state] = [];
         for (int slot in 0 .. bucket_items.size()) {
+            if (lang.extra_nts.contains(bucket_syms[slot])) {
+                continue;
+            }
             List<int> order = [];
             for (int item_index in 0 .. bucket_items[slot].size()) {
                 order.push(bucket_items[slot][item_index] * 1048576 + item_index);
@@ -598,7 +632,9 @@ void Gen.build_actions() {
         }
         for (int symbol in nts) {
             for (int prod in prods_of[symbol]) {
-                shifters.push(prod * ITEM_SPAN);
+                if (left_out[prod] != epoch) {
+                    shifters.push(prod * ITEM_SPAN);
+                }
             }
         }
         for (int item in shifters) {
@@ -747,6 +783,7 @@ Gen new_gen(GRV_lang.Lang lang, Table table, int width) {
     }
     for (int prod in 0 .. lang.prod_lhs.size()) {
         gen.prods_of[lang.prod_lhs[prod]].push(prod);
+        gen.left_out.push(0);
     }
     gen.accept_prod = gen.prods_of[lang.accept_symbol][0];
     return gen;
