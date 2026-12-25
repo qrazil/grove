@@ -71,3 +71,8 @@ rust	tests/oracle/fixtures/rust/hello.rs
 rust	tests/oracle/fixtures/rust/literals.rs
 rust	tests/oracle/fixtures/rust/macros.rs
 rust	tests/oracle/fixtures/rust/types.rs
+sql	tests/oracle/fixtures/sql/change.sql
+sql	tests/oracle/fixtures/sql/dollar.sql
+sql	tests/oracle/fixtures/sql/queries.sql
+sql	tests/oracle/fixtures/sql/schema.sql
+sql	tests/oracle/fixtures/sql/select.sql

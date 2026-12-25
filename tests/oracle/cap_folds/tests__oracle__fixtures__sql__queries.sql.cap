@@ -1,0 +1,3 @@
+@@ sql tests/oracle/fixtures/sql/queries.sql
+fold 0 0 10 24
+fold 1 2 1 52
