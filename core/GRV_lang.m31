@@ -478,6 +478,21 @@ void Lang.add_production(int lhs, List<int> alt) {
     prod_length.push(count);
 }
 
+/// Do two productions reduce to the same node but for the symbols of their steps.
+pub bool Lang.is_same_reduction(int left, int right) {
+    if (prod_lhs[left] != prod_lhs[right] || prod_length[left] != prod_length[right] || prod_dyn[left] != prod_dyn[right]) {
+        return false;
+    }
+    for (int step in 0 .. prod_length[left]) {
+        int left_at = prod_start[left] + step;
+        int right_at = prod_start[right] + step;
+        if (step_field[left_at] != step_field[right_at] || step_alias[left_at] != step_alias[right_at] || step_prec[left_at] != step_prec[right_at] || step_assoc[left_at] != step_assoc[right_at]) {
+            return false;
+        }
+    }
+    return true;
+}
+
 /// A holder so a failure can carry its message.
 pub type ErrorText {
     pub str text = "";
