@@ -1,0 +1,70 @@
+/* The external scanner of tree-sitter-toml (<https://github.com/tree-sitter-grammars/tree-sitter-toml>,
+ * src/scanner.c at commit 64b56832c2cffe41758f28e05c756a3a98d16f41, MIT licence, Copyright (c) Ika),
+ * rewritten. No state.
+ *
+ * What a regular lexer cannot do: the quotes inside a multi-line string (one or two are content, three end
+ * it, and up to two more in front of those three belong to the string), and the end of a line, which is a
+ * token of no width before the newline or at the end of the file. */
+
+import core.GRV_scan;
+
+const int LINE_ENDING_OR_EOF = 0;
+const int BASIC_CONTENT = 1;
+const int BASIC_END = 2;
+const int LITERAL_CONTENT = 3;
+const int LITERAL_END = 4;
+
+pub type TomlScanner {
+}
+
+pub int TomlScanner.scan(GRV_scan.ScanLexer lexer, List<bool> valid) {
+    if (valid[BASIC_END] && lexer.lookahead() == 34) {
+        return scan_quotes(lexer, 34, BASIC_CONTENT, BASIC_END);
+    }
+    if (valid[LITERAL_END] && lexer.lookahead() == 39) {
+        return scan_quotes(lexer, 39, LITERAL_CONTENT, LITERAL_END);
+    }
+    if (valid[LINE_ENDING_OR_EOF]) {
+        while (lexer.lookahead() == 32 || lexer.lookahead() == 9) {
+            lexer.advance(true);
+        }
+        if (lexer.lookahead() == 0 || lexer.lookahead() == 10) {
+            return LINE_ENDING_OR_EOF;
+        }
+        if (lexer.lookahead() == 13) {
+            lexer.advance(true);
+            if (lexer.lookahead() == 10) {
+                return LINE_ENDING_OR_EOF;
+            }
+        }
+    }
+    return -1;
+}
+
+pub bytes TomlScanner.save() {
+    bytes out = [];
+    return out;
+}
+
+pub void TomlScanner.restore(bytes state) {
+}
+
+// at a quote inside a multi-line string: content, or the end if it is one of exactly three
+int scan_quotes(GRV_scan.ScanLexer lexer, int quote, int content, int end) {
+    lexer.advance(false);
+    lexer.mark_end();
+    if (lexer.lookahead() != quote) {
+        return content;
+    }
+    lexer.advance(false);
+    if (lexer.lookahead() != quote) {
+        lexer.mark_end();
+        return content;
+    }
+    lexer.advance(false);
+    if (lexer.lookahead() != quote) {
+        lexer.mark_end();
+        return end;
+    }
+    return content;
+}

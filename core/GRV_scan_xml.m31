@@ -1,0 +1,246 @@
+/* The external scanner of tree-sitter-xml's xml grammar
+ * (<https://github.com/tree-sitter-grammars/tree-sitter-xml>, common/scanner.h and xml/src/scanner.c at
+ * commit 0d9a8099c963ed53e183425c1b47fa2622c8eaf7, MIT licence, Copyright (c) 2023 ObserverOfTime),
+ * rewritten.
+ *
+ * The state is the stack of open element names, saved as the names joined by newlines: an end tag is
+ * only one if it closes the innermost element. The rest needs no state: processing instructions (a target
+ * other than `xml`, and content that must be followed by a newline, as in the original), comments, character
+ * data and CDATA, which end at a sequence of characters. */
+
+import core.GRV_scan;
+import core.GRV_scan_chars;
+
+const int PI_TARGET = 0;
+const int PI_CONTENT = 1;
+const int COMMENT = 2;
+const int CHAR_DATA = 3;
+const int CDATA = 4;
+const int XML_MODEL = 5;
+const int XML_STYLESHEET = 6;
+const int START_TAG_NAME = 7;
+const int END_TAG_NAME = 8;
+const int SELF_CLOSING_TAG_DELIMITER = 10;
+
+pub type XmlScanner {
+    // the names of the open elements, innermost last
+    List<str> tags = [];
+}
+
+pub int XmlScanner.scan(GRV_scan.ScanLexer lexer, List<bool> valid) {
+    if (valid[PI_TARGET] && valid[PI_CONTENT] && valid[COMMENT] && valid[CHAR_DATA] && valid[CDATA]) {
+        // error recovery
+        return -1;
+    }
+    if (valid[PI_TARGET]) {
+        return scan_pi_target(lexer, valid);
+    }
+    if (valid[PI_CONTENT]) {
+        return scan_pi_content(lexer);
+    }
+    if (valid[CHAR_DATA] && did_scan_char_data(lexer)) {
+        return CHAR_DATA;
+    }
+    if (valid[CDATA] && did_scan_cdata(lexer)) {
+        return CDATA;
+    }
+    int code = lexer.lookahead();
+    if (code == 60) {
+        lexer.mark_end();
+        lexer.advance(false);
+        if (lexer.lookahead() == 33) {
+            lexer.advance(false);
+            return scan_comment(lexer);
+        }
+    } else if (code == 47) {
+        if (valid[SELF_CLOSING_TAG_DELIMITER]) {
+            lexer.advance(false);
+            if (!did_take(lexer, 62)) {
+                return -1;
+            }
+            if (tags.size() > 0) {
+                tags.pop();
+            }
+            return SELF_CLOSING_TAG_DELIMITER;
+        }
+    } else if (code != 0) {
+        if (valid[START_TAG_NAME]) {
+            str name = scan_name(lexer);
+            if (name != "") {
+                tags.push(name);
+                return START_TAG_NAME;
+            }
+        } else if (valid[END_TAG_NAME]) {
+            str name = scan_name(lexer);
+            if (name != "" && tags.size() > 0 && tags[tags.size() - 1] == name) {
+                tags.pop();
+                return END_TAG_NAME;
+            }
+        }
+    }
+    return -1;
+}
+
+pub bytes XmlScanner.save() {
+    return tags.join("\n").to_bytes();
+}
+
+pub void XmlScanner.restore(bytes state) {
+    tags = [];
+    if (state.size() > 0) {
+        tags = state.utf8().or("").split("\n");
+    }
+}
+
+bool is_name_start(int code) {
+    return GRV_scan_chars.is_alpha(code) || code == 95 || code == 58;
+}
+
+bool is_name_char(int code) {
+    return GRV_scan_chars.is_alnum(code) || code == 95 || code == 58 || code == 46 || code == 45 || code == 183;
+}
+
+bool did_take(GRV_scan.ScanLexer lexer, int wanted) {
+    if (lexer.is_at_end() || lexer.lookahead() != wanted) {
+        return false;
+    }
+    lexer.advance(false);
+    return true;
+}
+
+bool did_take_word(GRV_scan.ScanLexer lexer, str word) {
+    for (int index in 0 .. word.size()) {
+        if (!did_take(lexer, word.byte_at(index))) {
+            return false;
+        }
+    }
+    return true;
+}
+
+str scan_name(GRV_scan.ScanLexer lexer) {
+    int from = lexer.position;
+    while (is_name_char(lexer.lookahead())) {
+        lexer.advance(false);
+    }
+    return lexer.text.substr(from, lexer.position);
+}
+
+// the target of `<?target ...?>`: not `xml`, and not `xml-model` or `xml-stylesheet` where those are tokens
+int scan_pi_target(GRV_scan.ScanLexer lexer, List<bool> valid) {
+    if (!is_name_start(lexer.lookahead())) {
+        return -1;
+    }
+    bool is_after_x = GRV_scan_chars.upper(lexer.lookahead()) == 88;
+    if (is_after_x) {
+        lexer.mark_end();
+    }
+    lexer.advance(false);
+    while (is_name_char(lexer.lookahead())) {
+        if (is_after_x && GRV_scan_chars.upper(lexer.lookahead()) == 77) {
+            lexer.advance(false);
+            if (GRV_scan_chars.upper(lexer.lookahead()) == 76) {
+                lexer.advance(false);
+                if (!is_name_char(lexer.lookahead())) {
+                    return -1;
+                }
+                bool is_hyphen = lexer.lookahead() == 45;
+                lexer.advance(false);
+                if (is_hyphen) {
+                    if (valid[XML_MODEL] && did_take_word(lexer, "model")) {
+                        return -1;
+                    }
+                    if (valid[XML_STYLESHEET] && did_take_word(lexer, "stylesheet")) {
+                        return -1;
+                    }
+                }
+            }
+        }
+        is_after_x = false;
+        lexer.advance(false);
+    }
+    lexer.mark_end();
+    return PI_TARGET;
+}
+
+int scan_pi_content(GRV_scan.ScanLexer lexer) {
+    while (!lexer.is_at_end() && lexer.lookahead() != 10 && lexer.lookahead() != 63) {
+        lexer.advance(false);
+    }
+    if (lexer.lookahead() != 63) {
+        return -1;
+    }
+    lexer.mark_end();
+    lexer.advance(false);
+    if (!did_take(lexer, 62)) {
+        return -1;
+    }
+    while (lexer.lookahead() == 32) {
+        lexer.advance(false);
+    }
+    if (!did_take(lexer, 10)) {
+        return -1;
+    }
+    return PI_CONTENT;
+}
+
+// after `<!`
+int scan_comment(GRV_scan.ScanLexer lexer) {
+    if (!did_take_word(lexer, "--")) {
+        return -1;
+    }
+    while (!lexer.is_at_end()) {
+        if (did_take(lexer, 45)) {
+            if (did_take(lexer, 45)) {
+                break;
+            }
+        } else {
+            lexer.advance(false);
+        }
+    }
+    if (!did_take(lexer, 62)) {
+        return -1;
+    }
+    lexer.mark_end();
+    return COMMENT;
+}
+
+bool is_in_char_data(GRV_scan.ScanLexer lexer) {
+    return !lexer.is_at_end() && lexer.lookahead() != 60 && lexer.lookahead() != 38;
+}
+
+bool did_scan_char_data(GRV_scan.ScanLexer lexer) {
+    bool did_advance = false;
+    while (is_in_char_data(lexer)) {
+        if (lexer.lookahead() == 93) {
+            lexer.mark_end();
+            lexer.advance(false);
+            if (did_take_word(lexer, "]>") && did_advance) {
+                return false;
+            }
+        }
+        did_advance = true;
+        if (is_in_char_data(lexer)) {
+            lexer.advance(false);
+        }
+    }
+    if (did_advance) {
+        lexer.mark_end();
+    }
+    return did_advance;
+}
+
+bool did_scan_cdata(GRV_scan.ScanLexer lexer) {
+    bool did_advance = false;
+    while (!lexer.is_at_end()) {
+        if (lexer.lookahead() == 93) {
+            lexer.mark_end();
+            lexer.advance(false);
+            if (did_take(lexer, 93) && lexer.lookahead() == 62 && did_advance) {
+                return true;
+            }
+        }
+        did_advance = true;
+        lexer.advance(false);
+    }
+    return false;
+}

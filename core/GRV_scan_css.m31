@@ -1,0 +1,80 @@
+/* The external scanner of tree-sitter-css (<https://github.com/tree-sitter/tree-sitter-css>, src/scanner.c
+ * at commit 6e327db434fec0ee90f006697782e43ec855adf5, MIT licence, Copyright (c) 2018 Max Brunsfeld),
+ * rewritten. No state.
+ *
+ * What a regular lexer cannot do: the space between two selectors is an operator (`a b`), and the `:` of
+ * `a:hover {` is told from the `:` of `color: red;` by whether a `{` comes before the next `;` or `}`. */
+
+import core.GRV_scan;
+import core.GRV_scan_chars;
+
+const int DESCENDANT_OPERATOR = 0;
+const int PSEUDO_CLASS_COLON = 1;
+const int ERROR_RECOVERY = 2;
+
+pub type CssScanner {
+}
+
+pub int CssScanner.scan(GRV_scan.ScanLexer lexer, List<bool> valid) {
+    if (valid[ERROR_RECOVERY]) {
+        return -1;
+    }
+    if (valid[DESCENDANT_OPERATOR] && GRV_scan_chars.is_space(lexer.lookahead())) {
+        skip_space(lexer);
+        lexer.mark_end();
+        int next = lexer.lookahead();
+        if (next == 35 || next == 46 || next == 91 || next == 45 || next == 42 || GRV_scan_chars.is_alnum(next)) {
+            return DESCENDANT_OPERATOR;
+        }
+        if (next == 58) {
+            lexer.advance(false);
+            if (GRV_scan_chars.is_space(lexer.lookahead())) {
+                return -1;
+            }
+            while (true) {
+                int code = lexer.lookahead();
+                if (code == 59 || code == 125 || lexer.is_at_end()) {
+                    return -1;
+                }
+                if (code == 123) {
+                    return DESCENDANT_OPERATOR;
+                }
+                lexer.advance(false);
+            }
+        }
+    }
+    if (valid[PSEUDO_CLASS_COLON]) {
+        skip_space(lexer);
+        if (lexer.lookahead() == 58) {
+            lexer.advance(false);
+            if (lexer.lookahead() == 58) {
+                return -1;
+            }
+            lexer.mark_end();
+            while (lexer.lookahead() != 59 && lexer.lookahead() != 125 && !lexer.is_at_end()) {
+                lexer.advance(false);
+                if (lexer.lookahead() == 123) {
+                    return PSEUDO_CLASS_COLON;
+                }
+            }
+            if (lexer.is_at_end()) {
+                return PSEUDO_CLASS_COLON;
+            }
+        }
+    }
+    return -1;
+}
+
+pub bytes CssScanner.save() {
+    bytes out = [];
+    return out;
+}
+
+pub void CssScanner.restore(bytes state) {
+}
+
+void skip_space(GRV_scan.ScanLexer lexer) {
+    while (GRV_scan_chars.is_space(lexer.lookahead())) {
+        lexer.advance(true);
+    }
+}
