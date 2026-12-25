@@ -1,0 +1,12 @@
+@@ cpp tests/oracle/fixtures/cpp/strings.cpp
+fold 0 0 1 0
+fold 1 0 5 6
+fold 2 0 3 0
+fold 3 0 5 0
+fold 4 0 5 0
+fold 22 0 22 61
+fold 27 29 27 41
+fold 28 0 28 47
+fold 28 16 28 47
+fold 28 32 28 47
+fold 29 0 29 46

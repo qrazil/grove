@@ -2,6 +2,8 @@
 
 import core.GRV_scan;
 import core.GRV_scan_bash;
+import core.GRV_scan_c_sharp;
+import core.GRV_scan_cpp;
 import core.GRV_scan_dockerfile;
 import core.GRV_scan_js;
 import core.GRV_scan_lua;
@@ -79,6 +81,14 @@ pub Option<GRV_scan.Scanner> for_language(str name) {
     if (name == "xml") {
         GRV_scan.Scanner xml = GRV_scan_xml.XmlScanner();
         return Option<GRV_scan.Scanner>.Some(xml);
+    }
+    if (name == "cpp") {
+        GRV_scan.Scanner cpp = GRV_scan_cpp.CppScanner();
+        return Option<GRV_scan.Scanner>.Some(cpp);
+    }
+    if (name == "c_sharp") {
+        GRV_scan.Scanner c_sharp = GRV_scan_c_sharp.CSharpScanner();
+        return Option<GRV_scan.Scanner>.Some(c_sharp);
     }
     return Option<GRV_scan.Scanner>.None;
 }

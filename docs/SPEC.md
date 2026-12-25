@@ -1786,5 +1786,5 @@ each. `injections(document)`: `@injection.content` ranges with the language from
 `align` `indent.open_delimiter`, `close_delimiter`, `increment`, `avoid_last_matching_next`), with
 `Backend.shiftwidth` (default 4); -1 for "no opinion". `tests/t_med_oracle.m31` compares it line by line with
 nvim-treesitter's `get_indent` on the fixtures and on tests/oracle/fixtures_indent.tsv (aligned and hanging
-brackets in python and C): all agree but 9 of 1586 lines, which are markdown's. A text that ends inside a bracket has an
+brackets in python and C): all agree but 9 of 2066 lines, which are markdown's. A text that ends inside a bracket has an
 ERROR as its root here; `indent` treats it as tree-sitter's ERROR under the root.

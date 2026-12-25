@@ -126,7 +126,7 @@ type Gen {
     List<List<int>> danger = [];
     Map<str, int> mask_of = {};
     bool is_measuring = false;
-    // what `resolve` found last: the productions whose reduction removed another action
+    // what `resolve` found last: the productions whose reduction removed another action or shares the token with a shift
     List<int> killers = [];
     // per state, [production, width words] for each empty production with danger of its own
     List<List<int>> empty_danger = [];
@@ -704,10 +704,9 @@ List<int> Gen.resolve(List<int> items, int term, int shift_to, List<int> reduces
         if (!is_repeat && (kept.size() == 0 || !is_shift_alive)) {
             table.resolved = table.resolved + 1;
         }
-        if (!is_shift_alive) {
-            for (int winner in kept) {
-                killers.push(winner);
-            }
+        // a fork counts too: C++'s `typedef unsigned . char` may reduce here, `enum E : unsigned . char` may not
+        for (int winner in kept) {
+            killers.push(winner);
         }
     }
     List<int> out = [];

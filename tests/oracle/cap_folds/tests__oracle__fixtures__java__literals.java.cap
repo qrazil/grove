@@ -1,0 +1,4 @@
+@@ java tests/oracle/fixtures/java/literals.java
+fold 0 15 27 1
+fold 1 11 1 30
+fold 17 26 22 5

@@ -29,6 +29,7 @@ done
 mkdir -p tests/oracle/ind
 indent_manifests=("$manifest")
 [ $# -gt 0 ] || indent_manifests+=(tests/oracle/fixtures_indent.tsv)
-awk -F'\t' '!/^#/ && NF >= 2 { print $1 "\ttests/data/queries/indents/" $1 ".scm\t" $2 }' "${indent_manifests[@]}" > "$work/ind.tsv"
+awk -F'\t' '!/^#/ && NF >= 2 { print $1 "\ttests/data/queries/indents/" $1 ".scm\t" $2 }' "${indent_manifests[@]}" \
+    | while IFS=$'\t' read -r lang query path; do if [ -f "$query" ]; then printf '%s\t%s\t%s\n' "$lang" "$query" "$path"; fi; done > "$work/ind.tsv"
 nvim -u NONE --headless -l tests/oracle/dump_indent.lua "$work/ind.tsv" tests/oracle/ind
 echo "indent: $(wc -l < "$work/ind.tsv") files into tests/oracle/ind"

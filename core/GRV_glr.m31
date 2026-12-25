@@ -508,12 +508,47 @@ int Parser.read_token(int head, int position) {
     return tokens.size() - 1;
 }
 
+// moves the version `other` of the work list to `heads` and `dyns`
+void Parser.join(int other, List<int> heads, List<int> dyns) {
+    heads.push(work_head.remove_at(other));
+    dyns.push(work_dyn.remove_at(other));
+    work_position.remove_at(other);
+    work_token.remove_at(other);
+}
+
+/* Versions whose only action on `term` is the same reduction but for the symbols already read, such as Java's
+ * `_type :: new .` and `primary_expression :: new .`, both a method_reference: for tree-sitter, whose items do
+ * not remember those symbols, they are in one state. */
+void Parser.join_same_reduction(int index, int position, int term, List<int> heads, List<int> dyns, List<int> prods) {
+    int other = index + 1;
+    while (other < work_head.size()) {
+        int state = stack.state[work_head[other]];
+        if (work_position[other] == position && stack.scan[work_head[other]] == stack.scan[heads[0]] && single_action_kind(state, term) == GRV_lr.REDUCE && table.lang.is_same_reduction(prods[0], single_action_argument(state, term))) {
+            prods.push(single_action_argument(state, term));
+            join(other, heads, dyns);
+        } else {
+            other = other + 1;
+        }
+    }
+}
+
+/* One token for the version `index` of the work list, and for those in the same state at the same position: in
+ * tree-sitter their stacks are one from here on, so they reduce together and the trees that come out are compared. */
 void Parser.process(int index) {
     GRV_lang.Lang lang = table.lang;
     int head = work_head[index];
     int position = work_position[index];
-    int dyn = work_dyn[index];
     int state = stack.state[head];
+    List<int> heads = [head];
+    List<int> dyns = [work_dyn[index]];
+    int other = index + 1;
+    while (other < work_head.size()) {
+        if (work_position[other] == position && stack.state[work_head[other]] == state && stack.scan[work_head[other]] == stack.scan[head]) {
+            join(other, heads, dyns);
+        } else {
+            other = other + 1;
+        }
+    }
     int token_id = work_token[index];
     if (token_id < 0) {
         token_id = read_token(head, position);
@@ -528,7 +563,9 @@ void Parser.process(int index) {
     int stop = token.stop;
     int examined = token.examined;
     if (term < 0) {
-        note_dead(head, position, term, start, stop, examined);
+        for (int one in heads) {
+            note_dead(one, position, term, start, stop, examined);
+        }
         return;
     }
     int found = table.find(state, term);
@@ -545,9 +582,13 @@ void Parser.process(int index) {
             int leaf = tree.add_token(term, start - position, stop - start, examined - stop, GRV_tree.FLAG_EXTRA + leaf_flags);
             tree.scan_in[leaf] = stack.scan[head];
             tree.scan_out[leaf] = shift_scan;
-            queue_next(stack.push(state, head, leaf, true, shift_scan, 0), stop, dyn);
+            for (int member in 0 .. heads.size()) {
+                queue_next(stack.push(state, heads[member], leaf, true, shift_scan, 0), stop, dyns[member]);
+            }
         } else {
-            note_dead(head, position, term, start, stop, examined);
+            for (int one in heads) {
+                note_dead(one, position, term, start, stop, examined);
+            }
         }
         return;
     }
@@ -562,7 +603,14 @@ void Parser.process(int index) {
             break;
         }
     }
-    bool is_fragile = actions_end - found > 1 || work_head.size() - index - 1 + next_head.size() > 0;
+    List<int> prods = [];
+    if (actions_end - found == 1 && keeper >= 0) {
+        for (int one in heads) {
+            prods.push(table.entries[found] % GRV_lr.ACTION_SPAN / 4);
+        }
+        join_same_reduction(index, position, term, heads, dyns, prods);
+    }
+    bool is_fragile = actions_end - found > 1 || heads.size() > 1 || work_head.size() - index - 1 + next_head.size() > 0;
     for (int action_index in found .. actions_end) {
         int action = table.entries[action_index] % GRV_lr.ACTION_SPAN;
         int kind = action % 4;
@@ -571,41 +619,67 @@ void Parser.process(int index) {
             int leaf = tree.add_token(term, start - position, stop - start, examined - stop, leaf_flags);
             tree.scan_in[leaf] = stack.scan[head];
             tree.scan_out[leaf] = shift_scan;
-            queue_next(stack.push(argument, head, leaf, false, shift_scan, 0), stop, dyn);
+            for (int member in 0 .. heads.size()) {
+                queue_next(stack.push(argument, heads[member], leaf, false, shift_scan, 0), stop, dyns[member]);
+            }
             if (stop > furthest) {
                 furthest = stop;
             }
         } else if (kind == GRV_lr.REDUCE) {
-            int top = reduce(head, argument, position, examined, is_fragile);
-            int reduced_dyn = dyn + lang.prod_dyn[argument];
+            List<int> tops = [];
+            List<int> top_dyns = [];
+            for (int member in 0 .. heads.size()) {
+                int production = argument;
+                if (prods.size() > 0) {
+                    production = prods[member];
+                }
+                int top = reduce(heads[member], production, position, examined, is_fragile);
+                int reduced_dyn = dyns[member] + lang.prod_dyn[argument];
+                int same = 0;
+                while (same < tops.size() && !can_merge(tops[same], top)) {
+                    same = same + 1;
+                }
+                if (same == tops.size()) {
+                    tops.push(top);
+                    top_dyns.push(reduced_dyn);
+                } else if (should_replace_head(tops[same], top_dyns[same], top, reduced_dyn, false)) {
+                    tops[same] = top;
+                    top_dyns[same] = reduced_dyn;
+                }
+            }
             int next_token = -1;
             // (after an extra made of several tokens, a comment, the next token is read again, as there)
             if (action_index == keeper && !lang.has_flag(lang.prod_lhs[argument], GRV_lang.F_EXTRA)) {
                 next_token = token_id;
             }
-            int twin = find_twin(top, position, index);
-            if (twin >= 0 && work_token[twin] < 0) {
-                work_token[twin] = next_token;
+            // the results of the other reductions are new versions, after the rest
+            int place = work_head.size();
+            if (action_index == keeper) {
+                place = index + 1;
             }
-            if (twin < 0) {
-                // the results of the other reductions are new versions, after the rest
-                int place = work_head.size();
-                if (action_index == keeper) {
-                    place = index + 1;
+            for (int one in 0 .. tops.size()) {
+                int twin = find_twin(tops[one], position, index);
+                if (twin >= 0 && work_token[twin] < 0) {
+                    work_token[twin] = next_token;
                 }
-                work_head.insert(place, top);
-                work_position.insert(place, position);
-                work_dyn.insert(place, reduced_dyn);
-                work_token.insert(place, next_token);
-            } else if (should_replace_head(work_head[twin], work_dyn[twin], top, reduced_dyn, true)) {
-                work_head[twin] = top;
-                work_dyn[twin] = reduced_dyn;
+                if (twin < 0) {
+                    work_head.insert(place, tops[one]);
+                    work_position.insert(place, position);
+                    work_dyn.insert(place, top_dyns[one]);
+                    work_token.insert(place, next_token);
+                    place = place + 1;
+                } else if (should_replace_head(work_head[twin], work_dyn[twin], tops[one], top_dyns[one], true)) {
+                    work_head[twin] = tops[one];
+                    work_dyn[twin] = top_dyns[one];
+                }
             }
         } else if (kind == GRV_lr.ACCEPT) {
-            int root = accept(head);
-            if (done_head < 0 || should_replace(done_head, done_dyn, root, dyn)) {
-                done_head = root;
-                done_dyn = dyn;
+            for (int member in 0 .. heads.size()) {
+                int root = accept(heads[member]);
+                if (done_head < 0 || should_replace(done_head, done_dyn, root, dyns[member])) {
+                    done_head = root;
+                    done_dyn = dyns[member];
+                }
             }
         }
     }
