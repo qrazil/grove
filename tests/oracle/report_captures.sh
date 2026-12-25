@@ -13,6 +13,10 @@ lang=$1; grammar=$2; query=$3; max_files=$4; max_bytes=$5; shift 5
 case "$lang" in
     json) pattern='*.json' ;;
     c) pattern='*.[ch]' ;;
+    cpp) pattern='*.[ch]pp' ;;
+    java) pattern='*.java' ;;
+    go) pattern='*.go' ;;
+    c_sharp) pattern='*.cs' ;;
     lua) pattern='*.lua' ;;
     m31) pattern='*.m31' ;;
     python) pattern='*.py' ;;

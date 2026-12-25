@@ -1,0 +1,273 @@
+/* C#'s external scanner, rewritten from tree-sitter-c-sharp `src/scanner.c` (408 lines) at commit
+ * b5eb5742f6a7e9438bee22ce8026d6b927be2cd7, MIT licence (tests/data/c_sharp/LICENSE).
+ *
+ * The optional semicolon after a declaration's body, raw strings (closed by as many quotes as opened
+ * them), and interpolated strings, which nest: each open one is an entry of a stack with the number of `$`,
+ * of braces of the hole being read and of quotes, and its kind. The state is the quote count of the raw string
+ * and the stack, in the bytes of the original `serialize`.
+ *
+ * Token indices, the order of the grammar's `externals`: see the constants. */
+
+import core.GRV_scan;
+import core.GRV_scan_chars;
+
+const int OPT_SEMI = 0;
+const int REGULAR_START = 1;
+const int VERBATIM_START = 2;
+const int RAW_START = 3;
+const int START_QUOTE = 4;
+const int END_QUOTE = 5;
+const int OPEN_BRACE = 6;
+const int CLOSE_BRACE = 7;
+const int STRING_CONTENT = 8;
+const int RAW_STRING_START = 9;
+const int RAW_STRING_END = 10;
+const int RAW_STRING_CONTENT = 11;
+// kinds of interpolated string; a verbatim one is REGULAR + VERBATIM
+const int REGULAR = 1;
+const int VERBATIM = 2;
+const int RAW = 4;
+
+type Interpolation {
+    int dollar_count;
+    int open_brace_count;
+    int quote_count;
+    int kind;
+}
+
+pub type CSharpScanner {
+    int quote_count = 0;
+    List<Interpolation> stack = [];
+}
+
+pub int CSharpScanner.scan(GRV_scan.ScanLexer lexer, List<bool> valid) {
+    if (valid[OPT_SEMI]) {
+        if (valid[REGULAR_START]) {
+            // error recovery
+            return -1;
+        }
+        if (lexer.lookahead() == 59) {
+            lexer.advance(false);
+        }
+        return OPT_SEMI;
+    }
+    // quotes read by a branch that did not make a token stay read, as in the original
+    int quotes = 0;
+    bool did_advance = false;
+    if (valid[RAW_STRING_START]) {
+        skip_spaces(lexer, true);
+        quotes = count(lexer, 34);
+        if (quotes >= 3) {
+            quote_count = quotes;
+            return RAW_STRING_START;
+        }
+    }
+    if (valid[RAW_STRING_END] && lexer.lookahead() == 34) {
+        quotes = quotes + count(lexer, 34);
+        if (quotes == quote_count) {
+            quote_count = 0;
+            return RAW_STRING_END;
+        }
+        did_advance = true;
+    }
+    if (valid[RAW_STRING_CONTENT]) {
+        read_raw_content(lexer);
+        return RAW_STRING_CONTENT;
+    }
+    if (valid[REGULAR_START] || valid[VERBATIM_START] || valid[RAW_START]) {
+        int started = interpolation_start(lexer, quotes);
+        if (started >= 0) {
+            return started;
+        }
+    }
+    if (stack.size() == 0) {
+        return -1;
+    }
+    Interpolation current = stack[stack.size() - 1];
+    if (valid[START_QUOTE]) {
+        if (current.kind == RAW) {
+            current.quote_count = current.quote_count + count(lexer, 34);
+        } else if (lexer.lookahead() == 34) {
+            lexer.advance(false);
+            current.quote_count = current.quote_count + 1;
+        }
+        if (current.quote_count > 0) {
+            return START_QUOTE;
+        }
+        return -1;
+    }
+    if (valid[END_QUOTE]) {
+        quotes = quotes + count(lexer, 34);
+        if (quotes == current.quote_count) {
+            stack.pop();
+            return END_QUOTE;
+        }
+        did_advance = quotes > 0;
+    }
+    int braces = 0;
+    if (valid[OPEN_BRACE]) {
+        braces = count_up_to(lexer, 123, current.dollar_count);
+        if (braces > 0 && braces == current.dollar_count && lexer.lookahead() != 123) {
+            current.open_brace_count = braces;
+            return OPEN_BRACE;
+        }
+    }
+    if (valid[CLOSE_BRACE]) {
+        skip_spaces(lexer, false);
+        int closing = 0;
+        while (lexer.lookahead() == 125) {
+            lexer.advance(false);
+            closing = closing + 1;
+            if (closing == current.open_brace_count) {
+                current.open_brace_count = 0;
+                return CLOSE_BRACE;
+            }
+        }
+        return -1;
+    }
+    if (valid[STRING_CONTENT] && has_content(lexer, current, braces, did_advance)) {
+        return STRING_CONTENT;
+    }
+    return -1;
+}
+
+// up to the run of quotes that closes the raw string, or the end of the text
+void CSharpScanner.read_raw_content(GRV_scan.ScanLexer lexer) {
+    while (lexer.lookahead() != 0) {
+        if (lexer.lookahead() == 34) {
+            lexer.mark_end();
+            if (count(lexer, 34) == quote_count) {
+                return;
+            }
+        }
+        lexer.advance(false);
+    }
+    lexer.mark_end();
+}
+
+// `$"`, `$@"`, `@$"` or `$$"""` up to the quotes; the token, or -1
+int CSharpScanner.interpolation_start(GRV_scan.ScanLexer lexer, int quotes) {
+    skip_spaces(lexer, true);
+    bool is_verbatim = false;
+    if (lexer.lookahead() == 64) {
+        is_verbatim = true;
+        lexer.advance(false);
+    }
+    int dollars = 0;
+    if (quotes == 0) {
+        dollars = count(lexer, 36);
+    }
+    if (dollars == 0 || (lexer.lookahead() != 34 && lexer.lookahead() != 64)) {
+        return -1;
+    }
+    if (lexer.lookahead() == 64) {
+        lexer.advance(false);
+        is_verbatim = true;
+    }
+    lexer.mark_end();
+    lexer.advance(false);
+    if (is_verbatim) {
+        stack.push(Interpolation(dollars, 0, 0, REGULAR + VERBATIM));
+        return VERBATIM_START;
+    }
+    if (lexer.lookahead() != 34) {
+        stack.push(Interpolation(dollars, 0, 0, REGULAR));
+        return REGULAR_START;
+    }
+    lexer.advance(false);
+    if (lexer.lookahead() == 34) {
+        stack.push(Interpolation(dollars, 0, 0, RAW));
+        return RAW_START;
+    }
+    // two quotes are an empty string: nothing is opened
+    return REGULAR_START;
+}
+
+pub bytes CSharpScanner.save() {
+    bytes out = [quote_count % 256, stack.size()];
+    for (Interpolation one in stack) {
+        out.push(one.dollar_count % 256);
+        out.push(one.open_brace_count % 256);
+        out.push(one.quote_count % 256);
+        out.push(one.kind);
+    }
+    return out;
+}
+
+pub void CSharpScanner.restore(bytes state) {
+    quote_count = 0;
+    stack = [];
+    if (state.size() < 2) {
+        return;
+    }
+    quote_count = state[0];
+    for (int index in 0 .. state[1]) {
+        int from = 2 + index * 4;
+        stack.push(Interpolation(state[from], state[from + 1], state[from + 2], state[from + 3]));
+    }
+}
+
+// the text of an interpolated string up to its next hole, escape or end; false if there is none
+bool has_content(GRV_scan.ScanLexer lexer, Interpolation current, int braces_read, bool was_advanced) {
+    int braces = braces_read;
+    bool did_advance = was_advanced;
+    while (lexer.lookahead() != 0) {
+        if (lexer.lookahead() == 34 && current.kind == RAW) {
+            lexer.mark_end();
+            int quotes = count(lexer, 34);
+            if (quotes > 1 && quotes == current.quote_count) {
+                return did_advance;
+            }
+        } else if (lexer.lookahead() == 34 && current.kind == REGULAR + VERBATIM) {
+            lexer.mark_end();
+            lexer.advance(false);
+            if (lexer.lookahead() != 34) {
+                return did_advance;
+            }
+            lexer.advance(false);
+            continue;
+        } else if (current.kind == REGULAR && (lexer.lookahead() == 92 || lexer.lookahead() == 10 || lexer.lookahead() == 34)) {
+            lexer.mark_end();
+            return did_advance;
+        }
+        if (lexer.lookahead() == 123) {
+            lexer.mark_end();
+            braces = braces + count_up_to(lexer, 123, current.open_brace_count - braces);
+            if (braces == current.open_brace_count && (braces == 0 || lexer.lookahead() != 123)) {
+                return did_advance;
+            }
+        }
+        if (lexer.lookahead() != 123) {
+            braces = 0;
+        }
+        lexer.advance(false);
+        did_advance = true;
+    }
+    lexer.mark_end();
+    return did_advance;
+}
+
+void skip_spaces(GRV_scan.ScanLexer lexer, bool is_padding) {
+    while (GRV_scan_chars.is_space(lexer.lookahead())) {
+        lexer.advance(is_padding);
+    }
+}
+
+// read a run of `wanted` and return its length
+int count(GRV_scan.ScanLexer lexer, int wanted) {
+    int length = 0;
+    while (lexer.lookahead() == wanted) {
+        lexer.advance(false);
+        length = length + 1;
+    }
+    return length;
+}
+
+int count_up_to(GRV_scan.ScanLexer lexer, int wanted, int most) {
+    int length = 0;
+    while (length < most && lexer.lookahead() == wanted) {
+        lexer.advance(false);
+        length = length + 1;
+    }
+    return length;
+}

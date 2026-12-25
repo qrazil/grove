@@ -1,0 +1,11 @@
+@@ c_sharp tests/oracle/fixtures/c_sharp/strings.cs
+class.outer 0 0 24 1
+function.outer 7 4 23 5
+block.outer 7 4 23 5
+parameter.inner 7 13 7 18
+parameter.inner 7 20 7 28
+block.inner 8 4 23 5
+parameter.outer 7 13 7 19
+parameter.outer 7 18 7 28
+function.inner 9 8 22 64
+class.inner 2 4 23 5

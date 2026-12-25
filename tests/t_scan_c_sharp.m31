@@ -1,0 +1,50 @@
+/* The C# external scanner, driven directly: raw strings, nested interpolated strings and the state. */
+
+import core.GRV_scan;
+import core.GRV_scan_c_sharp;
+import tests.GRV_check;
+
+GRV_check.Check check = GRV_check.Check();
+
+// scan `text` with the external tokens `wanted` valid: [token index, token end]
+List<int> run(GRV_scan.Scanner scanner, str text, List<int> wanted) {
+    List<bool> valid = [];
+    for (int index in 0 .. 12) {
+        valid.push(wanted.contains(index));
+    }
+    GRV_scan.ScanLexer lexer = GRV_scan.ScanLexer(text);
+    int index = scanner.scan(lexer, valid);
+    return [index, lexer.token_end()];
+}
+
+GRV_scan.Scanner scanner = GRV_scan_c_sharp.CSharpScanner();
+check.eq_int("a semicolon is taken", run(scanner, ";x", [0])[1], 1);
+check.eq_int("and may be absent", run(scanner, "x", [0])[0], 0);
+// raw strings
+check.eq_int("two quotes are no raw string", run(scanner, "\"\" x", [9])[0], -1);
+check.eq_int("four quotes open one", run(scanner, " \"\"\"\"x", [9])[1], 5);
+check.eq_int("its content passes three quotes", run(scanner, "a \"\"\" b\"\"\"\"", [11])[1], 7);
+check.eq_int("four quotes close it", run(scanner, "\"\"\"\";", [10])[0], 10);
+check.eq_int("the state is initial again", scanner.save()[0], 0);
+// interpolated strings
+check.eq_int("$ before a quote is a regular start", run(scanner, "$\"a\"", [1, 2, 3])[0], 1);
+check.eq_int("its quote", run(scanner, "\"a\"", [4])[1], 1);
+check.eq_int("content stops at a hole", run(scanner, "ab{c}", [6, 8])[1], 2);
+check.eq_int("the hole opens", run(scanner, "{c}", [6, 8])[0], 6);
+bytes outer = scanner.save();
+check.eq_int("$@ inside the hole nests", run(scanner, "$@\"b\"\"c\"", [1, 2, 3])[0], 2);
+check.eq_int("two strings are open", scanner.save()[1], 2);
+check.eq_int("the inner quote", run(scanner, "\"b", [4])[0], 4);
+check.eq_int("a doubled quote is content", run(scanner, "b\"\"c\" }", [5, 6, 8])[1], 4);
+check.eq_int("the inner end", run(scanner, "\" }", [5, 6, 8])[0], 5);
+scanner.restore([]);
+scanner.restore(outer);
+check.eq_int("the restored hole closes", run(scanner, " }\"", [7])[0], 7);
+check.eq_int("the outer end", run(scanner, "\";", [5, 6, 8])[0], 5);
+check.eq_int("nothing is open", scanner.save()[1], 0);
+// a raw interpolated string with two dollars: one brace is content
+check.eq_int("$$ and three quotes", run(scanner, "$$\"\"\"{x{{a}}\"\"\"", [1, 2, 3])[0], 3);
+check.eq_int("three quotes", run(scanner, "\"\"\"{x", [4])[1], 3);
+check.eq_int("a single brace is content", run(scanner, "{x{{a}}", [5, 6, 8])[0], 8);
+check.eq_int("two open the hole", run(scanner, "{{a}}", [5, 6, 8])[0], 6);
+check.finish();

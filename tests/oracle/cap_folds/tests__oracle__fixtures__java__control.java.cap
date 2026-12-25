@@ -1,0 +1,25 @@
+@@ java tests/oracle/fixtures/java/control.java
+fold 0 14 45 1
+fold 1 27 1 30
+fold 1 37 1 62
+fold 1 47 1 60
+fold 1 64 1 74
+fold 1 75 1 90
+fold 1 99 1 112
+fold 3 38 44 5
+fold 6 58 12 9
+fold 7 34 11 13
+fold 14 11 16 9
+fold 27 25 27 42
+fold 28 49 28 51
+fold 30 26 30 31
+fold 30 47 30 52
+fold 30 54 32 9
+fold 31 27 31 29
+fold 32 59 34 9
+fold 33 29 33 31
+fold 34 18 36 9
+fold 37 28 39 9
+fold 40 49 40 51
+fold 40 57 42 9
+fold 41 27 41 29

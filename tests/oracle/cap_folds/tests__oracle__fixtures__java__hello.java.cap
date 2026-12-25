@@ -1,0 +1,16 @@
+@@ java tests/oracle/fixtures/java/hello.java
+fold 2 0 2 22
+fold 3 0 3 21
+fold 4 0 4 31
+fold 7 58 33 1
+fold 11 4 13 5
+fold 16 59 22 5
+fold 17 34 19 9
+fold 18 43 18 61
+fold 25 40 27 5
+fold 26 30 26 50
+fold 29 43 32 5
+fold 30 37 30 40
+fold 31 26 31 66
+fold 31 40 31 65
+fold 31 61 31 64

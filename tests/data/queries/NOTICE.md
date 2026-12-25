@@ -50,3 +50,11 @@ them; dockerfile has no folds file, and only dockerfile has a textobjects file.
 From the same two repositories and commits as above, unchanged. `html.scm`, `indents/html.scm` and
 `injections/html.scm` are the `html_tags` file followed by the `html` file, which inherits it. xml and sql
 have no textobjects file.
+
+## java, go, cpp, c_sharp
+
+Same two sources and commits as above, file for file (`NAME.scm` is `queries/NAME/highlights.scm`). nvim-treesitter
+has no indents for c_sharp. The cpp highlights, folds, indents and textobjects start with `; inherits: c`: here
+each is the whole C file of the same source followed by the C++ one, and that comment is dropped (the C files are
+not the pruned ones of `c.scm`; the C++ grammar has every node type they name). Nothing else is changed. The
+highlights of go name their origin (tree-sitter-go, MIT) and those of java their author in the first lines.

@@ -1,0 +1,5 @@
+@@ go tests/oracle/fixtures/go/literals.go
+fold 2 0 6 1
+fold 8 0 18 1
+fold 22 0 29 1
+fold 22 32 29 1

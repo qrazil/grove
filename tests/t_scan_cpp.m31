@@ -1,0 +1,36 @@
+/* The C++ external scanner, driven directly: a raw string's tag, its content and its state. */
+
+import core.GRV_scan;
+import core.GRV_scan_cpp;
+import tests.GRV_check;
+
+GRV_check.Check check = GRV_check.Check();
+
+// scan `text` for the external token `wanted`: [token index, token end]
+List<int> run(GRV_scan.Scanner scanner, str text, int wanted) {
+    GRV_scan.ScanLexer lexer = GRV_scan.ScanLexer(text);
+    int index = scanner.scan(lexer, [wanted == 0, wanted == 1]);
+    return [index, lexer.token_end()];
+}
+
+GRV_scan.Scanner scanner = GRV_scan_cpp.CppScanner();
+check.eq_int("a raw string without a tag is not the scanner's", run(scanner, "(x)\"", 0)[0], -1);
+scanner.restore([]);
+check.eq_int("a tag may not hold a space", run(scanner, "a b(x)", 0)[0], -1);
+scanner.restore([]);
+List<int> got = run(scanner, "tag(x)tag\"", 0);
+check.eq_int("the opening tag", got[0], 0);
+check.eq_int("ends before the parenthesis", got[1], 3);
+bytes saved = scanner.save();
+check.eq_int("the state is the tag, four bytes a character", saved.size(), 12);
+scanner.restore([]);
+scanner.restore(saved);
+got = run(scanner, "a )\" )ta\" )tag\";", 1);
+check.eq_int("the content", got[0], 1);
+check.eq_int("runs past other closers", got[1], 10);
+got = run(scanner, "never closed", 1);
+check.eq_int("content without a closer goes to the end", got[1], 12);
+check.eq_int("another tag does not close", run(scanner, "tap\"", 0)[0], -1);
+check.eq_int("the closing tag", run(scanner, "tag\"", 0)[1], 3);
+check.eq_int("leaves the initial state", scanner.save().size(), 0);
+check.finish();

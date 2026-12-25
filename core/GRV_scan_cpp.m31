@@ -1,0 +1,105 @@
+/* C++'s external scanner, rewritten from tree-sitter-cpp `src/scanner.c` (148 lines) at commit
+ * e5cea0ec884c5c3d2d1e41a741a66ce13da4d945, MIT licence (tests/data/cpp/LICENSE).
+ *
+ * Raw strings with a delimiter, `R"tag( ... )tag"`: the closing tag must repeat the opening one. The state
+ * is the code points of the open delimiter (at most 16), saved as four bytes each, least significant
+ * first; it is empty outside a raw string. `R"( ... )"` without a tag is the grammar's own rule.
+ *
+ * Token indices, the order of the grammar's `externals`: 0 raw string delimiter, 1 raw string content. */
+
+import core.GRV_scan;
+import core.GRV_scan_chars;
+
+const int RAW_STRING_DELIMITER = 0;
+const int RAW_STRING_CONTENT = 1;
+const int LONGEST_DELIMITER = 16;
+
+pub type CppScanner {
+    List<int> delimiter = [];
+}
+
+pub int CppScanner.scan(GRV_scan.ScanLexer lexer, List<bool> valid) {
+    if (valid[RAW_STRING_DELIMITER] && valid[RAW_STRING_CONTENT]) {
+        // error recovery
+        return -1;
+    }
+    if (valid[RAW_STRING_DELIMITER] && has_delimiter(lexer)) {
+        return RAW_STRING_DELIMITER;
+    }
+    if (valid[RAW_STRING_CONTENT]) {
+        read_content(lexer);
+        return RAW_STRING_CONTENT;
+    }
+    return -1;
+}
+
+// the closing delimiter if one is open, else an opening one, which is remembered
+bool CppScanner.has_delimiter(GRV_scan.ScanLexer lexer) {
+    if (delimiter.size() > 0) {
+        for (int expected in delimiter) {
+            if (lexer.lookahead() != expected) {
+                return false;
+            }
+            lexer.advance(false);
+        }
+        delimiter = [];
+        return true;
+    }
+    while (true) {
+        int code = lexer.lookahead();
+        if (delimiter.size() >= LONGEST_DELIMITER || lexer.is_at_end() || code == 92 || GRV_scan_chars.is_space(code)) {
+            return false;
+        }
+        if (code == 40) {
+            // an empty delimiter is no token: the grammar has a rule without one
+            return delimiter.size() > 0;
+        }
+        delimiter.push(code);
+        lexer.advance(false);
+    }
+}
+
+// everything up to the `)` that the delimiter and a quote follow, or up to the end of the text
+void CppScanner.read_content(GRV_scan.ScanLexer lexer) {
+    // characters of the delimiter matched since the last `)`, -1 when there is none
+    int matched = -1;
+    while (!lexer.is_at_end()) {
+        int code = lexer.lookahead();
+        if (matched >= 0) {
+            if (matched == delimiter.size()) {
+                if (code == 34) {
+                    return;
+                }
+                matched = -1;
+            } else if (code == delimiter[matched]) {
+                matched = matched + 1;
+            } else {
+                matched = -1;
+            }
+        }
+        if (matched == -1 && code == 41) {
+            lexer.mark_end();
+            matched = 0;
+        }
+        lexer.advance(false);
+    }
+    lexer.mark_end();
+}
+
+pub bytes CppScanner.save() {
+    bytes out = [];
+    for (int code in delimiter) {
+        out.push(code % 256);
+        out.push(code / 256 % 256);
+        out.push(code / 65536);
+        out.push(0);
+    }
+    return out;
+}
+
+pub void CppScanner.restore(bytes state) {
+    delimiter = [];
+    for (int index in 0 .. state.size() / 4) {
+        delimiter.push(state[index * 4] + state[index * 4 + 1] * 256 + state[index * 4 + 2] * 65536);
+    }
+}
