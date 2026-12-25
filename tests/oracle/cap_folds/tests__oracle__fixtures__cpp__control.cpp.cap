@@ -1,0 +1,22 @@
+@@ cpp tests/oracle/fixtures/cpp/control.cpp
+fold 0 0 0 51
+fold 2 0 39 1
+fold 4 4 8 5
+fold 5 8 6 33
+fold 6 13 6 33
+fold 9 4 9 44
+fold 10 4 12 5
+fold 13 4 15 5
+fold 16 4 16 34
+fold 17 4 17 38
+fold 18 4 25 5
+fold 19 8 19 42
+fold 20 8 23 9
+fold 24 8 24 27
+fold 26 4 32 5
+fold 28 6 30 5
+fold 30 6 32 5
+fold 33 15 33 80
+fold 34 16 34 50
+fold 34 38 34 47
+fold 41 0 45 1

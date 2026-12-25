@@ -1,0 +1,27 @@
+@@ java tests/oracle/fixtures/java/generics.java
+fold 0 0 0 19
+fold 1 0 1 28
+fold 6 71 8 5
+fold 7 27 7 37
+fold 7 31 7 36
+fold 11 26 15 1
+fold 12 10 14 5
+fold 13 30 13 33
+fold 24 7 24 35
+fold 25 17 25 30
+fold 26 82 44 1
+fold 27 73 27 75
+fold 30 26 32 5
+fold 31 26 31 39
+fold 31 36 31 38
+fold 34 26 43 5
+fold 35 19 35 21
+fold 35 28 35 30
+fold 35 34 35 53
+fold 35 49 35 52
+fold 35 60 35 78
+fold 35 86 35 107
+fold 39 34 39 41
+fold 40 33 40 35
+fold 40 36 42 9
+fold 41 37 41 52

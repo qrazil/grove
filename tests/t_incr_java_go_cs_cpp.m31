@@ -1,0 +1,70 @@
+/* Typing in a Java, a Go, a C# and a C++ file: one edit in the middle of a fixture and its undo, each
+ * reparsed from the old tree, must give the tree of a parse from scratch while reading fewer tokens.
+ * With language names as arguments only those are checked. The many-edit version of this is `exercise` in t_incr. */
+
+import core.GRV_edit;
+import core.GRV_glr;
+import core.GRV_grammar;
+import core.GRV_lang;
+import core.GRV_lexer;
+import core.GRV_lr;
+import core.GRV_tree;
+import io;
+import os;
+import tests.GRV_check;
+
+GRV_check.Check check = GRV_check.Check();
+
+str read_or_empty(str path) {
+    match (io.read(path)) {
+        case Ok(str text): {
+            return text;
+        }
+        case Err(io.Error failure): {
+            return "";
+        }
+    }
+}
+
+// parse `after`, which is the old text with [start, old_end) replaced by [start, new_end), both ways
+GRV_tree.Tree reparse(GRV_check.Check check, str name, GRV_lexer.Lexer lexer, GRV_tree.Tree tree, str after, int start, int old_end, int new_end) {
+    GRV_edit.apply(tree, start, old_end, new_end);
+    GRV_glr.Parser parser = GRV_glr.begin(lexer, after, Option<GRV_tree.Tree>.Some(tree));
+    parser.has_finished_after(9223372036854775807);
+    GRV_glr.Parser fresh = GRV_glr.begin(lexer, after, Option<GRV_tree.Tree>.None);
+    fresh.has_finished_after(9223372036854775807);
+    check.ok(name + ": the text parses", !fresh.tree.has_errors());
+    check.eq_str(name + ": incremental equals scratch", parser.tree.full(), fresh.tree.full());
+    check.ok(name + ": it read " + str(parser.lexed_tokens) + " of " + str(fresh.lexed_tokens) + " tokens", parser.lexed_tokens * 2 < fresh.lexed_tokens);
+    return parser.tree;
+}
+
+// type `added` right after the first `needle` of a fixture, then take it out again
+void type_once(GRV_check.Check check, str language, str path, str needle, str added) {
+    List<str> argv = os.arguments();
+    if (argv.size() > 1 && !argv.contains(language)) {
+        return;
+    }
+    str source = read_or_empty(path);
+    int found = source.index_of(needle).or(-1);
+    check.ok(path + " has the place to edit", found >= 0);
+    match (GRV_grammar.load(read_or_empty("tests/data/" + language + "/grammar.json"))) {
+        case Err(str reason): {
+            check.ok("grammar for " + language, false);
+        }
+        case Ok(GRV_grammar.Grammar grammar): {
+            GRV_lexer.Lexer lexer = GRV_lexer.make(GRV_lr.build(GRV_lang.build(grammar)));
+            int start = found + needle.size();
+            str changed = source.substr(0, start) + added + source.substr(start, source.size());
+            GRV_tree.Tree tree = GRV_glr.parse(lexer, source);
+            tree = reparse(check, language + " edit", lexer, tree, changed, start, start, start + added.size());
+            reparse(check, language + " undo", lexer, tree, source, start, start + added.size(), start);
+        }
+    }
+}
+
+type_once(check, "java", "tests/oracle/fixtures/java/control.java", "total /= 2;", "\n        total++;");
+type_once(check, "go", "tests/oracle/fixtures/go/control.go", "total /= 2", "\n\t\ttotal++");
+type_once(check, "c_sharp", "tests/oracle/fixtures/c_sharp/strings.cs", "inner {a", " + 1");
+type_once(check, "cpp", "tests/oracle/fixtures/cpp/strings.cpp", "from t", "able");
+check.finish();
