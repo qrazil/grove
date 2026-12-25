@@ -20,7 +20,7 @@ int millis(int from_ns) {
 
 str lalr_note(GRV_lr.Table table) {
     if (table.is_lalr) {
-        return " (LALR: LR(1) splitting exceeded its limit)";
+        return " (LALR: full LR(1) splitting exceeded its limit)";
     }
     return "";
 }

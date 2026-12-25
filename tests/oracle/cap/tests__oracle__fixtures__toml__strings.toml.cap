@@ -1,0 +1,23 @@
+@@ toml tests/oracle/fixtures/toml/strings.toml
+property 0 0 0 7
+operator 0 8 0 9
+string 0 10 0 41
+string.escape 0 14 0 16
+string.escape 0 23 0 25
+string.escape 0 34 0 40
+property 1 0 1 5
+operator 1 6 1 7
+string 1 8 1 10
+property 2 0 2 5
+operator 2 6 2 7
+string 2 8 6 10
+string.escape 5 7 6 0
+property 7 0 7 3
+operator 7 4 7 5
+string 7 6 9 3
+property 10 0 10 7
+operator 10 8 10 9
+string 10 10 10 34
+property 11 0 11 7
+operator 11 8 11 9
+string 11 10 11 19

@@ -1,0 +1,14 @@
+@@ dockerfile tests/oracle/fixtures/dockerfile/basic.dockerfile
+comment 0 0 0 15
+spell 0 0 0 15
+keyword 1 0 1 4
+operator 1 11 1 12
+keyword 2 0 2 5
+string 2 14 2 19
+keyword 3 0 3 7
+keyword 4 0 4 4
+keyword 5 0 5 3
+keyword 6 0 6 6
+number 6 7 6 11
+keyword 7 0 7 4
+keyword 8 0 8 3

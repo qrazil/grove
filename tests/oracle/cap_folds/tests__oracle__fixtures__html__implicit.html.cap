@@ -1,0 +1,27 @@
+@@ html tests/oracle/fixtures/html/implicit.html
+fold 0 0 4 5
+fold 1 2 2 2
+fold 2 2 3 2
+fold 3 2 4 0
+fold 3 12 3 23
+fold 5 0 6 0
+fold 6 0 7 0
+fold 7 0 7 26
+fold 8 0 12 8
+fold 9 2 10 2
+fold 9 6 9 14
+fold 9 14 10 2
+fold 10 2 11 2
+fold 10 6 10 11
+fold 10 11 11 2
+fold 11 2 12 0
+fold 11 6 11 11
+fold 11 11 12 0
+fold 13 0 18 5
+fold 14 2 15 2
+fold 15 2 16 2
+fold 16 2 17 2
+fold 17 2 18 0
+fold 19 0 19 53
+fold 19 8 19 26
+fold 19 26 19 44

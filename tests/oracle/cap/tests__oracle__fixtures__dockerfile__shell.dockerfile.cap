@@ -1,0 +1,14 @@
+@@ dockerfile tests/oracle/fixtures/dockerfile/shell.dockerfile
+keyword 0 0 0 4
+keyword 1 0 1 3
+keyword 5 0 5 3
+keyword 6 0 6 4
+keyword 7 0 7 10
+keyword 8 0 8 3
+property 8 4 8 8
+punctuation.special 8 9 8 10
+constant 8 10 8 14
+property 9 4 9 9
+punctuation.special 9 10 9 11
+punctuation.special 9 11 9 12
+punctuation.special 9 23 9 24

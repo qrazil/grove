@@ -36,6 +36,7 @@ pub type Grammar {
     pub List<int> first = [];
     pub List<int> next = [];
     pub List<str> strings = [];
+    Map<str, int> string_ids = {};
     pub List<str> rule_name = [];
     pub List<int> rule_body = [];
     pub List<int> extras = [];
@@ -60,8 +61,15 @@ int Grammar.node(int node_kind, int argument, int content) {
     return kind.size() - 1;
 }
 
+/* The index of `text` in `strings`, one per text: GRV_lang tells tokens and repeats apart by these numbers,
+ * so an alias written in two places must have one (make writes a whole token with an alias in it four times). */
 int Grammar.intern(str text) {
+    int known = string_ids.get(text).or(-1);
+    if (known >= 0) {
+        return known;
+    }
     strings.push(text);
+    string_ids.set(text, strings.size() - 1);
     return strings.size() - 1;
 }
 

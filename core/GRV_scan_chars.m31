@@ -1,0 +1,37 @@
+/* What external scanners written in C ask of <wctype.h>, for the scanners that need more than one of
+ * them. Exact for ASCII. Above it `is_alpha` is an approximation: every character is a letter but
+ * spaces and the punctuation and symbol blocks that turn up in real text. */
+
+/// iswspace
+pub bool is_space(int code) {
+    return code == 32 || (code >= 9 && code <= 13) || code == 133 || code == 5760 || (code >= 8192 && code <= 8202 && code != 8199) || code == 8232 || code == 8233 || code == 8287 || code == 12288;
+}
+
+/// iswdigit
+pub bool is_digit(int code) {
+    return code >= 48 && code <= 57;
+}
+
+/// iswalpha
+pub bool is_alpha(int code) {
+    if (code < 128) {
+        return (code >= 65 && code <= 90) || (code >= 97 && code <= 122);
+    }
+    if (code < 192) {
+        return code == 170 || code == 181 || code == 186;
+    }
+    return code != 215 && code != 247 && code != 65279 && !(code >= 8192 && code < 8304) && !(code >= 8352 && code < 8400) && !(code >= 8592 && code < 11264) && !(code >= 12288 && code < 12293) && !(code >= 12296 && code < 12321) && !(code >= 57344 && code < 63744) && !(code >= 126976 && code < 131072);
+}
+
+/// iswalnum
+pub bool is_alnum(int code) {
+    return is_digit(code) || is_alpha(code);
+}
+
+/// towupper, ASCII only
+pub int upper(int code) {
+    if (code >= 97 && code <= 122) {
+        return code - 32;
+    }
+    return code;
+}

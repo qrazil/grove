@@ -1,0 +1,62 @@
+/* Every declaration form: types, functions, methods, constants. */
+
+import io;
+import text.unicode;
+
+/// The largest size a shape may have.
+pub const int LIMIT = 1_000;
+const Map<str, List<int>> TABLE = {"a": [1, 2], "b": []};
+
+/** A point in the plane. */
+pub type Point {
+    pub int x;
+    pub int y = 0;
+}
+
+static Point Point.origin() {
+    return Point(0);
+}
+
+int Point.distance(const Point other, int scale = 1) {
+    int across = x - other.x;
+    int down = y - other.y;
+    return (across * across + down * down) * scale;
+}
+
+const type Pair<K, V> {
+    Point;
+    K first;
+    V second;
+}
+
+K Pair<K, V>.head() {
+    return clone(this).first;
+}
+
+interface Shape {
+    int area();
+    bool is_covering(const Point point, int margin);
+}
+
+pub enum Figure<T> {
+    Empty;
+    Circle(Point, int);
+    Tagged(T);
+}
+
+distinct int Price;
+
+distinct List<Point> Path;
+
+T pick<T>(List<T> items, int index) {
+    return items[index];
+}
+
+pub Result<str, io.Error> load(str path) {
+    return io.read(path);
+}
+
+void nothing() {
+}
+
+nothing();

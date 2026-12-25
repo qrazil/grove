@@ -1,0 +1,19 @@
+empty_list: []
+empty_map: {}
+list: [1, 2.5, "three", 'four', five six, true, null]
+map: {a: 1, "b": 2, c: [x, y], d: {e: f}, g, ? h : i, "j":k}
+long: [
+  first,
+  second: 2,
+  {
+    third: 3,
+    fourth
+  },
+]
+escapes: "tab\t nul\0 hex\x41 unié big\U0001F600 quote\" slash\\ and
+  a folded \
+  line"
+single: 'one
+  two''three'
+url: http://example.org/a?b=c#frag
+time: 12:30:45

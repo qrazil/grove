@@ -1,0 +1,14 @@
+diff --git a/list.md b/list.md
+index 1111111..2222222 100644
+--- a/list.md
++++ b/list.md
+@@ -1,7 +1,7 @@ # Title
+-- item
+++ counter
++
+-
+ context with + and - inside
+---- rule
+++++ rule
++	indented
+\ No newline at end of file

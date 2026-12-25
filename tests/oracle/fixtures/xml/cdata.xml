@@ -1,0 +1,8 @@
+<?xml version="1.0"?>
+<?xml-stylesheet type="text/xsl" href="style.xsl"?>
+<root>
+  <code><![CDATA[if (a < b && b > c) { x[1] = y[[2]]; }]]></code>
+  <?target some data here?>
+  <!-- comment - with a dash -->
+  <a.b-c_d attr="1"/>
+</root>

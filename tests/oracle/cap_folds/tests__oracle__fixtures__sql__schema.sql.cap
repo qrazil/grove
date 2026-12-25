@@ -1,0 +1,6 @@
+@@ sql tests/oracle/fixtures/sql/schema.sql
+fold 0 0 6 1
+fold 8 0 8 44
+fold 9 0 9 64
+fold 10 0 10 43
+fold 11 0 11 34

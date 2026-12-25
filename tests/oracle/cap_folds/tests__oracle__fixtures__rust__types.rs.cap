@@ -1,0 +1,23 @@
+@@ rust tests/oracle/fixtures/rust/types.rs
+fold 2 0 2 23
+fold 3 0 6 1
+fold 8 0 8 29
+fold 10 0 15 1
+fold 17 0 22 1
+fold 18 4 18 27
+fold 21 4 21 54
+fold 21 29 21 54
+fold 21 31 21 52
+fold 24 0 30 1
+fold 28 4 28 22
+fold 29 4 29 43
+fold 29 26 29 43
+fold 29 28 29 41
+fold 32 0 32 63
+fold 33 34 33 53
+fold 34 0 34 95
+fold 34 74 34 95
+fold 34 76 34 93
+fold 35 0 35 53
+fold 36 0 36 38
+fold 36 12 36 36

@@ -424,17 +424,6 @@ void Parser.process(int index) {
     while (actions_end < limit && table.entries[actions_end] / GRV_lr.ACTION_SPAN == term) {
         actions_end = actions_end + 1;
     }
-    if (actions_end == found) {
-        if (term > 0 && lang.has_flag(term, GRV_lang.F_EXTRA)) {
-            int leaf = tree.add_token(term, start - position, stop - start, examined - stop, GRV_tree.FLAG_EXTRA);
-            tree.scan_in[leaf] = stack.scan[head];
-            tree.scan_out[leaf] = stack.scan[head];
-            queue_next(stack.push(state, head, leaf, true, stack.scan[head], 0), stop, dyn);
-        } else {
-            note_dead(head, position, term, start, stop, examined);
-        }
-        return;
-    }
     int shift_scan = stack.scan[head];
     int leaf_flags = 0;
     if (lexer.has_external_token) {
@@ -443,6 +432,18 @@ void Parser.process(int index) {
         if (!lexer.is_scanner_at_rest(tree.scan_states[shift_scan])) {
             leaf_flags = leaf_flags + GRV_tree.FLAG_ENDS_OPEN;
         }
+    }
+    if (actions_end == found) {
+        if (term > 0 && lang.has_flag(term, GRV_lang.F_EXTRA)) {
+            // an extra the scanner produced (YAML's comment) moves its state on like any external token
+            int leaf = tree.add_token(term, start - position, stop - start, examined - stop, GRV_tree.FLAG_EXTRA + leaf_flags);
+            tree.scan_in[leaf] = stack.scan[head];
+            tree.scan_out[leaf] = shift_scan;
+            queue_next(stack.push(state, head, leaf, true, shift_scan, 0), stop, dyn);
+        } else {
+            note_dead(head, position, term, start, stop, examined);
+        }
+        return;
     }
     bool is_fragile = actions_end - found > 1 || work_head.size() - index - 1 + next_head.size() > 0;
     bool has_shift = false;

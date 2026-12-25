@@ -1,0 +1,2 @@
+@@ dockerfile tests/oracle/fixtures/dockerfile/basic.dockerfile
+number.inner 6 7 6 11

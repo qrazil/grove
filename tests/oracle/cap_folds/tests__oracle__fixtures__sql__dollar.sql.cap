@@ -1,0 +1,5 @@
+@@ sql tests/oracle/fixtures/sql/dollar.sql
+fold 0 0 2 15
+fold 1 2 1 18
+fold 4 0 4 35
+fold 5 0 5 24

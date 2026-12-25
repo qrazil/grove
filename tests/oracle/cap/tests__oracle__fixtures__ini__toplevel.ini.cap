@@ -1,0 +1,18 @@
+@@ ini tests/oracle/fixtures/ini/toplevel.ini
+comment 0 0 1 0
+spell 0 0 1 0
+property 1 0 1 4
+operator 1 5 1 6
+string 1 6 1 11
+property 2 0 2 7
+operator 2 8 2 9
+string 2 9 2 15
+punctuation.bracket 4 0 4 1
+markup.heading 4 1 4 8
+punctuation.bracket 4 8 4 9
+property 5 0 5 12
+operator 5 13 5 14
+string 5 14 5 20
+property 6 0 6 11
+operator 6 12 6 13
+string 6 13 6 15

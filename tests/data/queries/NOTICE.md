@@ -37,3 +37,23 @@ two repositories at the same commits. Change: the files a query inherits (`; inh
 it, each once, by `tests/oracle/vendor_queries.py`; a comment line before each part names its source. The patterns are
 unchanged. The injections name these languages: python regex, printf, comment; the others jsdoc, comment, html, graphql, glimmer,
 styled, regex, css, angular, and whatever a tagged template is called (`sql` among them).
+## m31
+
+`m31.scm`, `folds/m31.scm`, `indents/m31.scm` and `textobjects/m31.scm` are written for this repository, like the
+grammar in `tests/data/m31` (MIT, `tests/data/m31/LICENSE`). There is no injections file: nothing in m31 embeds
+another language.
+
+## yaml
+
+`yaml.scm`, `folds/yaml.scm`, `indents/yaml.scm` and `injections/yaml.scm` are `queries/yaml/*.scm` of nvim-treesitter,
+and `textobjects/yaml.scm` is the file of nvim-treesitter-textobjects, at the commits above. Unchanged.
+## ini, diff, make, dockerfile
+
+From the same two repositories and commits as above, unchanged except that `make.scm` has one pattern added
+at its end, for the `)` of `$(shell ...)` (the reason is there). Neither repository has an indents file for
+them; dockerfile has no folds file, and only dockerfile has a textobjects file.
+## toml, css, html, xml, rust, sql
+
+From the same two repositories and commits as above, unchanged. `html.scm`, `indents/html.scm` and
+`injections/html.scm` are the `html_tags` file followed by the `html` file, which inherits it. xml and sql
+have no textobjects file.

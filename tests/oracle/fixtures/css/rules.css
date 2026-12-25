@@ -1,0 +1,18 @@
+/* layout */
+body, html {
+  margin: 0;
+  padding: 1px 2em 3% auto;
+  color: #ff8800;
+}
+
+.card > .title + p ~ span {
+  font: italic bold 12px/30px Georgia, serif;
+}
+
+#main .item[data-kind="row"] a {
+  background: url("image.png") no-repeat;
+  width: calc(100% - 2 * 10px);
+}
+
+* { box-sizing: border-box !important }
+ns|a[href^='http'] { --gap: 4px; gap: var(--gap, 1px); }

@@ -17,7 +17,10 @@
  *
  * Extra rules that are non-terminals (a comment made of several tokens) are
  * added to every state's closure with every terminal as lookahead, and their
- * goto is the state itself.
+ * goto is the state itself, also where a rule uses them by name. As in
+ * tree-sitter, a production of such an extra is left out where the state already
+ * shifts its first terminal for another rule (ini: the line break that ends a
+ * setting is not a blank line).
  *
  * A table entry is one int, `symbol * 2^24 + action`, sorted, so a lookup is a
  * binary search over a state's run; action = `argument * 4 + kind`. */
@@ -34,7 +37,7 @@ const int WORD_BITS = 62;
 // the position of what is not in a list of precedences
 const int NOWHERE = 1000000000;
 const int STATE_GROWTH = 16;
-const int STATE_CAP = 60000;
+const int STATE_CAP = 40000;
 
 pub type Table {
     pub GRV_lang.Lang lang;
@@ -117,13 +120,22 @@ type Gen {
     List<List<int>> edge_to = [];
     Map<str, int> state_ids = {};
     List<str> core_of = [];
-    List<int> mask = [];
+    /* Per kernel item of every state (width words each): the terminals that change an action, here or in a state
+     * further on, if they are in the item's lookahead (`find_danger`). In the second pass, those of the LALR
+     * automaton, whose states are one per core (`mask_of` finds the state of a core). */
+    List<List<int>> danger = [];
+    Map<str, int> mask_of = {};
+    bool is_measuring = false;
+    // what `resolve` found last: the productions whose reduction removed another action
+    List<int> killers = [];
+    // per state, [production, width words] for each empty production with danger of its own
+    List<List<int>> empty_danger = [];
     int state_limit = 0;
     bool is_overflowing = false;
-    Map<str, List<int>> core_shifts = {};
-    Map<str, List<int>> core_empties = {};
     List<int> mark = [];
     int epoch = 0;
+    // the epoch of the closure that leaves the production out, per production
+    List<int> left_out = [];
     List<int> scratch = [];
     bool is_scratch_nullable = false;
     int accept_prod = 0;
@@ -180,7 +192,28 @@ void Gen.compute_first() {
     }
 }
 
-// the non-terminals reachable from the kernel's next symbols (and the extra rules)
+// push the non-terminals not marked in this epoch that are reachable from `stack`, marking terminals too
+void Gen.reach(List<int> stack, List<int> out) {
+    while (stack.size() > 0) {
+        int symbol = stack.pop();
+        if (mark[symbol] == epoch) {
+            continue;
+        }
+        mark[symbol] = epoch;
+        if (symbol < term_count) {
+            continue;
+        }
+        out.push(symbol);
+        for (int prod in prods_of[symbol]) {
+            if (lang.prod_length[prod] > 0 && left_out[prod] != epoch) {
+                stack.push(lang.step_symbol[lang.prod_start[prod]]);
+            }
+        }
+    }
+}
+
+/* The non-terminals reachable from the kernel's next symbols, and the extra rules. A production of an extra
+ * whose first terminal is already shifted without it gets the closure's epoch in `left_out`. */
 List<int> Gen.closure_nts(List<int> items) {
     epoch = epoch + 1;
     List<int> out = [];
@@ -192,22 +225,24 @@ List<int> Gen.closure_nts(List<int> items) {
             stack.push(lang.step_symbol[lang.prod_start[prod] + dot]);
         }
     }
+    reach(stack, out);
     for (int extra in lang.extra_nts) {
-        stack.push(extra);
-    }
-    while (stack.size() > 0) {
-        int symbol = stack.pop();
-        if (symbol < term_count || mark[symbol] == epoch) {
+        if (mark[extra] == epoch) {
             continue;
         }
-        mark[symbol] = epoch;
-        out.push(symbol);
-        for (int prod in prods_of[symbol]) {
+        for (int prod in prods_of[extra]) {
             if (lang.prod_length[prod] > 0) {
-                stack.push(lang.step_symbol[lang.prod_start[prod]]);
+                int first_symbol = lang.step_symbol[lang.prod_start[prod]];
+                if (first_symbol < term_count && mark[first_symbol] == epoch) {
+                    left_out[prod] = epoch;
+                }
             }
         }
     }
+    for (int extra in lang.extra_nts) {
+        stack.push(extra);
+    }
+    reach(stack, out);
     return out;
 }
 
@@ -264,101 +299,175 @@ List<int> Gen.closure_look(List<int> items, List<int> lookaheads) {
     return ahead;
 }
 
-/* Per core (the kernel items without lookaheads): the terminals shifted from the
- * kernel and closure items, and the empty productions of the closure. */
-void Gen.core_info(str core_key, List<int> items) {
-    if (core_shifts.contains(core_key)) {
+/* The lookaheads of a state as the identity of a state sees them: only the terminals in danger. */
+str Gen.masked(str core_key, List<int> lookaheads) {
+    int slot = mask_of.get(core_key).or(-1);
+    if (slot < 0) {
+        return "";
+    }
+    str out = "";
+    List<int> mask = danger[slot];
+    for (int i in 0 .. lookaheads.size()) {
+        out = out + str(lookaheads[i] & mask[i]) + ",";
+    }
+    return out;
+}
+
+// note the danger of reducing `prod` on `term` in `state`
+void Gen.add_danger(int state, int prod, int term) {
+    int length = lang.prod_length[prod];
+    if (length > 0) {
+        int item_index = item_at(kernel[state], prod * ITEM_SPAN + length);
+        did_set_bit(danger[state], item_index * width, term);
         return;
     }
-    List<int> shifts = [];
-    for (int i in 0 .. width) {
-        shifts.push(0);
+    List<int> found = empty_danger[state];
+    int cursor = 0;
+    while (cursor < found.size() && found[cursor] != prod) {
+        cursor = cursor + width + 1;
     }
-    List<int> empties = [];
-    List<int> all_items = [];
-    for (int item in items) {
-        all_items.push(item);
-    }
-    for (int symbol in closure_nts(items)) {
-        for (int prod in prods_of[symbol]) {
-            all_items.push(prod * ITEM_SPAN);
-            if (lang.prod_length[prod] == 0) {
-                empties.push(prod);
-            }
+    if (cursor == found.size()) {
+        found.push(prod);
+        for (int i in 0 .. width) {
+            found.push(0);
         }
     }
-    for (int item in all_items) {
-        int prod = item / ITEM_SPAN;
-        int dot = item % ITEM_SPAN;
-        if (dot < lang.prod_length[prod]) {
-            int symbol = lang.step_symbol[lang.prod_start[prod] + dot];
-            if (symbol < term_count) {
-                did_set_bit(shifts, 0, symbol);
-            }
-        }
-    }
-    core_shifts.set(core_key, shifts);
-    core_empties.set(core_key, empties);
+    did_set_bit(found, cursor + 1, term);
 }
 
-// the terminals on which this state would have a conflict between reduces, or a reduce and a shift
-List<int> Gen.conflict_bits(str core_key, List<int> items, List<int> lookaheads) {
-    List<int> out = [];
-    List<int> seen = [];
-    List<int> piece = [];
-    for (int i in 0 .. width) {
-        out.push(0);
-        seen.push(0);
-        piece.push(0);
+/* Which terminals of which lookaheads matter, on the LALR automaton: in a state that reduces, those on which
+ * the reduction removes another action (`resolve`), and those an external scanner is told about. */
+void Gen.find_danger() {
+    for (int state in 0 .. kernel.size()) {
+        List<int> none = [];
+        for (int i in 0 .. kernel[state].size() * width) {
+            none.push(0);
+        }
+        danger.push(none);
+        empty_danger.push([]);
     }
-    for (int item_index in 0 .. items.size()) {
-        int prod = items[item_index] / ITEM_SPAN;
-        if (items[item_index] % ITEM_SPAN == lang.prod_length[prod] && !lang.has_flag(lang.prod_lhs[prod], GRV_lang.F_AUX)) {
-            for (int i in 0 .. width) {
-                piece[i] = seen[i] & lookaheads[item_index * width + i];
-                out[i] = out[i] | piece[i];
-                seen[i] = seen[i] | lookaheads[item_index * width + i];
+    is_measuring = true;
+    build_actions();
+    is_measuring = false;
+}
+
+/* Bring the danger found back along the automaton: an item passes its lookahead to the item one step on,
+ * and, when what follows a non-terminal can be empty, to the productions of that non-terminal. A terminal
+ * that is not in danger may be added to a lookahead without changing any action but turning an error into a
+ * reduction or a fork, and then the token is refused after it: so states that differ only there can be one. */
+void Gen.spread_danger() {
+    List<bool> can_tail_vanish = [];
+    for (int prod in 0 .. lang.prod_lhs.size()) {
+        first_after(prod, 1);
+        can_tail_vanish.push(is_scratch_nullable);
+    }
+    List<List<int>> sources = [];
+    List<int> queue = [];
+    List<bool> is_queued = [];
+    for (int state in 0 .. kernel.size()) {
+        sources.push([]);
+        queue.push(state);
+        is_queued.push(true);
+    }
+    for (int state in 0 .. kernel.size()) {
+        for (int target in edge_to[state]) {
+            sources[target].push(state);
+        }
+    }
+    while (queue.size() > 0) {
+        int state = queue.pop();
+        is_queued[state] = false;
+        if (did_spread_danger(state, can_tail_vanish)) {
+            for (int source in sources[state]) {
+                if (!is_queued[source]) {
+                    is_queued[source] = true;
+                    queue.push(source);
+                }
             }
         }
     }
-    List<int> empties = core_empties.get(core_key).or([]);
-    if (empties.size() > 0) {
-        List<int> ahead = closure_look(items, lookaheads);
-        for (int prod in empties) {
-            if (lang.has_flag(lang.prod_lhs[prod], GRV_lang.F_AUX)) {
+}
+
+// bring the danger of the states after `state` into its kernel items; true if they got any
+bool Gen.did_spread_danger(int state, List<bool> can_tail_vanish) {
+    List<int> items = kernel[state];
+    Map<int, int> targets = {};
+    for (int edge in 0 .. edge_symbol[state].size()) {
+        targets.set(edge_symbol[state][edge], edge_to[state][edge]);
+    }
+    // the danger of the lookaheads of the closure's non-terminals
+    List<int> below = [];
+    for (int i in 0 .. (lang.symbol_name.size() - term_count) * width) {
+        below.push(0);
+    }
+    List<int> links = [];
+    for (int symbol in closure_nts(items)) {
+        int base = nonterminal_index(symbol) * width;
+        for (int prod in prods_of[symbol]) {
+            if (lang.prod_length[prod] == 0) {
                 continue;
             }
-            int base = nonterminal_index(lang.prod_lhs[prod]) * width;
-            for (int i in 0 .. width) {
-                piece[i] = seen[i] & ahead[base + i];
-                out[i] = out[i] | piece[i];
-                seen[i] = seen[i] | ahead[base + i];
+            int next = lang.step_symbol[lang.prod_start[prod]];
+            int target = targets.get(next).or(-1);
+            if (target >= 0) {
+                int item_index = item_at(kernel[target], prod * ITEM_SPAN + 1);
+                if (item_index >= 0) {
+                    did_merge_bits(below, base, danger[target], item_index * width, width);
+                }
+            }
+            if (next >= term_count && next != symbol && can_tail_vanish[prod]) {
+                links.push(base);
+                links.push(nonterminal_index(next) * width);
             }
         }
     }
-    List<int> shifts = core_shifts.get(core_key).or(seen);
-    for (int i in 0 .. width) {
-        out[i] = out[i] | (seen[i] & shifts[i]);
+    int cursor = 0;
+    while (cursor < empty_danger[state].size()) {
+        int base = nonterminal_index(lang.prod_lhs[empty_danger[state][cursor]]) * width;
+        did_merge_bits(below, base, empty_danger[state], cursor + 1, width);
+        cursor = cursor + width + 1;
     }
-    return out;
-}
-
-/* The lookaheads of a state as the identity of a state sees them: only the terminals of the mask. */
-str Gen.masked(List<int> lookaheads) {
-    str out = "";
-    for (int i in 0 .. lookaheads.size()) {
-        out = out + str(lookaheads[i] & mask[i % width]) + ",";
+    bool did_change = true;
+    while (did_change) {
+        did_change = false;
+        for (int link in 0 .. links.size() / 2) {
+            if (did_merge_bits(below, links[link * 2], below, links[link * 2 + 1], width)) {
+                did_change = true;
+            }
+        }
     }
-    return out;
+    bool did_grow = false;
+    for (int item_index in 0 .. items.size()) {
+        int prod = items[item_index] / ITEM_SPAN;
+        int dot = items[item_index] % ITEM_SPAN;
+        if (dot == lang.prod_length[prod]) {
+            continue;
+        }
+        int next = lang.step_symbol[lang.prod_start[prod] + dot];
+        int target = targets.get(next).or(-1);
+        if (target >= 0) {
+            int next_index = item_at(kernel[target], items[item_index] + 1);
+            if (next_index >= 0 && did_merge_bits(danger[state], item_index * width, danger[target], next_index * width, width)) {
+                did_grow = true;
+            }
+        }
+        if (next >= term_count) {
+            first_after(prod, dot + 1);
+            if (is_scratch_nullable && did_merge_bits(danger[state], item_index * width, below, nonterminal_index(next) * width, width)) {
+                did_grow = true;
+            }
+        }
+    }
+    return did_grow;
 }
 
 /* The state with kernel `items` and lookaheads `lookaheads`: states have the same identity when their
- * cores are equal and their lookaheads agree on the masked terminals; the other terminals are
- * merged by union (LALR). With an empty mask this is plain LALR; with the mask of the terminals
- * that conflict anywhere it is canonical LR(1) as far as conflicts are concerned. */
+ * cores are equal and their lookaheads agree on the terminals in danger; the other terminals are
+ * merged by union (LALR). Without danger known this is plain LALR; with it, it is canonical LR(1) as far
+ * as the choice between actions is concerned. */
 int Gen.state_for(List<int> items, List<int> lookaheads, List<int> queue, List<bool> is_queued) {
     str core_key = item_key(items);
-    str state_key = core_key + "#" + masked(lookaheads);
+    str state_key = core_key + "#" + masked(core_key, lookaheads);
     int known = state_ids.get(state_key).or(-1);
     if (known >= 0) {
         bool did_grow = did_merge_bits(look[known], 0, lookaheads, 0, lookaheads.size());
@@ -381,7 +490,6 @@ int Gen.state_for(List<int> items, List<int> lookaheads, List<int> queue, List<b
     is_queued.push(true);
     queue.push(id);
     state_ids.set(state_key, id);
-    core_info(core_key, items);
     return id;
 }
 
@@ -425,7 +533,7 @@ void Gen.build_lr1() {
         }
         for (int symbol in closure_nts(items)) {
             for (int prod in prods_of[symbol]) {
-                if (lang.prod_length[prod] > 0) {
+                if (lang.prod_length[prod] > 0 && left_out[prod] != epoch) {
                     int first_symbol = lang.step_symbol[lang.prod_start[prod]];
                     int slot = bucket_of.get(first_symbol).or(-1);
                     if (slot < 0) {
@@ -445,6 +553,9 @@ void Gen.build_lr1() {
         edge_symbol[state] = [];
         edge_to[state] = [];
         for (int slot in 0 .. bucket_items.size()) {
+            if (lang.extra_nts.contains(bucket_syms[slot])) {
+                continue;
+            }
             List<int> order = [];
             for (int item_index in 0 .. bucket_items[slot].size()) {
                 order.push(bucket_items[slot][item_index] * 1048576 + item_index);
@@ -516,6 +627,7 @@ int Gen.item_precedence(int prod, int dot) {
  * reductions left, the precedence of every kernel item that leads to the shift, then the associativity of
  * the reductions. What stays undecided is a fork. */
 List<int> Gen.resolve(List<int> items, int term, int shift_to, List<int> reduces) {
+    killers = [];
     List<int> kept = [];
     List<int> kept_rules = [];
     int kept_prec = 0;
@@ -529,9 +641,13 @@ List<int> Gen.resolve(List<int> items, int term, int shift_to, List<int> reduces
             order = compare_precedence(prec, [lang.prod_lhs[prod]], kept_prec, kept_rules);
         }
         if (order < 0) {
+            for (int winner in kept) {
+                killers.push(winner);
+            }
             continue;
         }
         if (order > 0) {
+            killers.push(prod);
             kept = [];
             kept_rules = [];
             has_left = false;
@@ -588,6 +704,11 @@ List<int> Gen.resolve(List<int> items, int term, int shift_to, List<int> reduces
         if (!is_repeat && (kept.size() == 0 || !is_shift_alive)) {
             table.resolved = table.resolved + 1;
         }
+        if (!is_shift_alive) {
+            for (int winner in kept) {
+                killers.push(winner);
+            }
+        }
     }
     List<int> out = [];
     if (is_shift_alive) {
@@ -626,7 +747,9 @@ void Gen.build_actions() {
         }
         for (int symbol in nts) {
             for (int prod in prods_of[symbol]) {
-                shifters.push(prod * ITEM_SPAN);
+                if (left_out[prod] != epoch) {
+                    shifters.push(prod * ITEM_SPAN);
+                }
             }
         }
         for (int item in shifters) {
@@ -673,6 +796,19 @@ void Gen.build_actions() {
         }
         for (int term in terms) {
             List<int> chosen = resolve(items, term, shift_to.get(term).or(-1), reduces.get(term).or([]));
+            if (is_measuring) {
+                for (int prod in killers) {
+                    // a repeat's own tie is always settled the same way
+                    if (!lang.has_flag(lang.prod_lhs[prod], GRV_lang.F_AUX)) {
+                        add_danger(state, prod, term);
+                    }
+                }
+                if (lang.scan_terms.contains(term)) {
+                    for (int prod in reduces.get(term).or([])) {
+                        add_danger(state, prod, term);
+                    }
+                }
+            }
             for (int action in chosen) {
                 packed.push(term * ACTION_SPAN + action);
             }
@@ -729,6 +865,24 @@ int smaller(int left, int right) {
     return right;
 }
 
+// the place of `item` in the sorted kernel `items`, or -1
+int item_at(List<int> items, int item) {
+    int low = 0;
+    int high = items.size();
+    while (low < high) {
+        int middle = (low + high) / 2;
+        if (items[middle] < item) {
+            low = middle + 1;
+        } else {
+            high = middle;
+        }
+    }
+    if (low < items.size() && items[low] == item) {
+        return low;
+    }
+    return -1;
+}
+
 str item_key(List<int> items) {
     str out = "";
     for (int item in items) {
@@ -748,7 +902,6 @@ Gen new_gen(GRV_lang.Lang lang, Table table, int width) {
     gen.term_count = lang.term_count;
     for (int i in 0 .. width) {
         gen.scratch.push(0);
-        gen.mask.push(0);
     }
     for (int symbol in 0 .. lang.symbol_name.size()) {
         gen.prods_of.push([]);
@@ -756,6 +909,7 @@ Gen new_gen(GRV_lang.Lang lang, Table table, int width) {
     }
     for (int prod in 0 .. lang.prod_lhs.size()) {
         gen.prods_of[lang.prod_lhs[prod]].push(prod);
+        gen.left_out.push(0);
     }
     gen.accept_prod = gen.prods_of[lang.accept_symbol][0];
     return gen;
@@ -1018,12 +1172,29 @@ pub void merge_compatible(Table table, List<str> cores) {
     }
 }
 
+// the automaton that keeps apart the states of the LALR automaton `lalr` whose lookaheads differ in `danger`
+Gen split_states(Gen lalr, Table table, List<List<int>> danger) {
+    Gen gen = new_gen(lalr.lang, table, lalr.width);
+    gen.compute_first();
+    gen.danger = danger;
+    for (int state in 0 .. lalr.kernel.size()) {
+        gen.mask_of.set(lalr.core_of[state], state);
+    }
+    gen.state_limit = lalr.kernel.size() * STATE_GROWTH;
+    if (gen.state_limit > STATE_CAP) {
+        gen.state_limit = STATE_CAP;
+    }
+    gen.build_lr1();
+    return gen;
+}
+
 /** Build the parse tables of `lang`. `is_failed` / `error_text` say if it could not.
  *
- * Two passes. The first merges states of equal core (LALR) and collects every terminal on which any
- * state has a conflict; those are the only terminals on which LALR can differ from LR(1) in a way
- * that matters, because a conflict is the only place where a lookahead changes an action. The second
- * pass keeps apart states whose lookaheads differ on those terminals and merges the rest. */
+ * Two passes. The first merges states of equal core (LALR). `find_danger` and `spread_danger` then work out,
+ * for every item, the terminals whose presence in its lookahead changes an action, there or further on. The
+ * second pass keeps apart states whose lookaheads differ on those terminals and merges the rest. When that
+ * makes too many states (sql: 81 800), only the states that reduce are split, by the danger found in them
+ * (`is_lalr`: exact but for a lookahead that was merged further back). */
 pub Table build(GRV_lang.Lang lang) {
     Table table = Table(lang);
     int width = (lang.term_count + WORD_BITS - 1) / WORD_BITS;
@@ -1038,42 +1209,23 @@ pub Table build(GRV_lang.Lang lang) {
     Gen gen = new_gen(lang, table, width);
     gen.compute_first();
     gen.build_lr1();
-    List<int> conflicting = [];
-    for (int i in 0 .. width) {
-        conflicting.push(0);
+    gen.find_danger();
+    List<List<int>> nearby = [];
+    for (List<int> bits in gen.danger) {
+        nearby.push(bits.slice(0, bits.size()));
     }
-    for (int state in 0 .. gen.kernel.size()) {
-        List<int> bits = gen.conflict_bits(gen.core_of[state], gen.kernel[state], gen.look[state]);
-        for (int i in 0 .. width) {
-            conflicting[i] = conflicting[i] | bits[i];
-        }
+    gen.spread_danger();
+    table = Table(lang);
+    table.width = width;
+    Gen lalr = gen;
+    gen = split_states(lalr, table, lalr.danger);
+    if (gen.is_overflowing) {
+        table.is_lalr = true;
+        gen = split_states(lalr, table, nearby);
     }
-    for (int term in lang.scan_terms) {
-        conflicting[term / WORD_BITS] = conflicting[term / WORD_BITS] | (1 << (term % WORD_BITS));
-    }
-    bool is_any = false;
-    for (int i in 0 .. width) {
-        if (conflicting[i] != 0) {
-            is_any = true;
-        }
-    }
-    if (is_any) {
-        Gen lalr = gen;
-        gen = new_gen(lang, table, width);
-        gen.compute_first();
-        for (int i in 0 .. width) {
-            gen.mask[i] = conflicting[i];
-        }
-        gen.state_limit = lalr.kernel.size() * STATE_GROWTH;
-        if (gen.state_limit > STATE_CAP) {
-            gen.state_limit = STATE_CAP;
-        }
-        gen.build_lr1();
-        if (gen.is_overflowing) {
-            // too many states to be worth it: keep the LALR automaton (its conflicts may resolve wrongly in rare contexts)
-            gen = lalr;
-            table.is_lalr = true;
-        }
+    if (gen.is_overflowing) {
+        gen = lalr;
+        gen.table = table;
     }
     gen.build_actions();
     merge_compatible(table, gen.core_of);
