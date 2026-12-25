@@ -1,0 +1,9 @@
+<?xml version="1.0"?>
+<!DOCTYPE note [
+  <!ELEMENT note (to, from?, body*)>
+  <!ELEMENT to (#PCDATA)>
+  <!ATTLIST note id ID #REQUIRED kind (a|b) "a">
+  <!ENTITY writer "a name">
+  <!ENTITY logo SYSTEM "logo.gif">
+]>
+<note id="n1"><to>&writer;</to><body>text</body></note>

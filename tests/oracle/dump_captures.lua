@@ -17,7 +17,7 @@ local function read(path)
   return text
 end
 
--- the two custom handlers nvim-treesitter(-textobjects) add and the queries use
+-- the custom handlers nvim-treesitter(-textobjects) add and the queries use
 local function first_node(match, id)
   local node = match[id]
   if type(node) == "table" then node = node[#node] end
@@ -41,6 +41,8 @@ vim.treesitter.query.add_directive("make-range!", function(match, _, _, pred, me
   metadata.made = metadata.made or {}
   metadata.made[#metadata.made + 1] = { pred[2], sr, sc, er, ec }
 end, { force = true })
+-- names the language of an injection; it does not change what is captured
+vim.treesitter.query.add_directive("set-lang-from-mimetype!", function() end, { force = true })
 
 for line in io.lines(manifest) do
   local lang, query_file, path = line:match("^([^\t]+)\t([^\t]+)\t(.+)$")
@@ -49,11 +51,20 @@ for line in io.lines(manifest) do
     local out = assert(io.open(out_dir .. "/" .. path:gsub("/", "__") .. ".cap", "w"))
     local ok, err = pcall(function()
       local text = read(path)
-      local query = vim.treesitter.query.parse(lang, read(query_file))
-      local parser = vim.treesitter.get_string_parser(text, lang)
-      local root = parser:parse()[1]:root()
+      local query_text = read(query_file)
+      local query = vim.treesitter.query.parse(lang, query_text)
+      local source, parser = text, nil
+      if query_text:find("#trim!", 1, true) then
+        -- `#trim!` counts lines as a buffer does; on a string that ends in a newline it is one off
+        source = vim.api.nvim_create_buf(false, true)
+        vim.api.nvim_buf_set_lines(source, 0, -1, false, vim.split((text:gsub("\n$", "")), "\n", { plain = true }))
+        parser = vim.treesitter.get_parser(source, lang)
+      else
+        parser = vim.treesitter.get_string_parser(text, lang)
+      end
+      local root = parser:parse(true)[1]:root()
       out:write("@@ " .. lang .. " " .. path .. "\n")
-      for id, node, meta in query:iter_captures(root, text) do
+      for id, node, meta in query:iter_captures(root, source) do
         local name = query.captures[id]
         if name:sub(1, 1) ~= "_" then
           local srow, scol, erow, ecol = node:range()
@@ -62,7 +73,7 @@ for line in io.lines(manifest) do
           out:write(string.format("%s %d %d %d %d\n", name, srow, scol, erow, ecol))
         end
       end
-      for _, match, metadata in query:iter_matches(root, text, 0, -1, { all = true }) do
+      for _, match, metadata in query:iter_matches(root, source, 0, -1, { all = true }) do
         for _, m in ipairs((metadata and metadata.made) or {}) do
           out:write(string.format("%s %d %d %d %d\n", m[1], m[2], m[3], m[4], m[5]))
         end

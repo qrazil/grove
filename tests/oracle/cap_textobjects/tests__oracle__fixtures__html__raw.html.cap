@@ -1,0 +1,21 @@
+@@ html tests/oracle/fixtures/html/raw.html
+function.outer 0 0 8 10
+class.outer 0 0 8 10
+function.outer 1 2 1 19
+class.outer 1 2 1 19
+function.inner 1 6 1 14
+class.inner 1 6 1 14
+function.outer 2 2 4 11
+function.inner 2 10 4 2
+function.outer 5 2 5 48
+attribute.outer 5 9 5 23
+attribute.inner 5 16 5 22
+function.inner 5 24 5 40
+function.outer 6 2 6 19
+function.inner 6 10 6 10
+function.outer 7 2 7 6
+function.outer 7 6 7 11
+function.outer 9 0 9 14
+function.inner 9 3 9 10
+function.inner 1 2 7 11
+class.inner 1 2 7 11

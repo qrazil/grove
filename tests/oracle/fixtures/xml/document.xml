@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<!-- the build file -->
+<project name="demo" xmlns:x="http://example.org/x">
+  <property key="a" value='b &amp; c'/>
+  <x:item id="1">text &lt; more &#169; &#xA9;</x:item>
+  <empty></empty>
+  <list>
+    <entry>one</entry>
+    <entry>two <b>nested</b> tail</entry>
+  </list>
+</project>

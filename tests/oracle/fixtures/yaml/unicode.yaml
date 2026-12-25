@@ -1,0 +1,12 @@
+# naïve – non-ASCII text
+título: "año – 2024"
+日本: 東京 # 場所
+emoji: 😀 ok
+mixed:
+  - ñ: 1
+    b: [é, ü]
+
+  # a comment in a list
+  - c
+# at the margin
+tail: x

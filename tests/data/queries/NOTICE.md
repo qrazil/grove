@@ -37,3 +37,23 @@ The Lua and json files are unchanged.
 nvim-treesitter-textobjects at the commit above. All unchanged. nvim-treesitter has no indents file for bash.
 The injections name the languages `comment`, `regex`, `printf` and `readline`, and whatever a heredoc's
 delimiter says (`<<PYTHON`).
+## m31
+
+`m31.scm`, `folds/m31.scm`, `indents/m31.scm` and `textobjects/m31.scm` are written for this repository, like the
+grammar in `tests/data/m31` (MIT, `tests/data/m31/LICENSE`). There is no injections file: nothing in m31 embeds
+another language.
+
+## yaml
+
+`yaml.scm`, `folds/yaml.scm`, `indents/yaml.scm` and `injections/yaml.scm` are `queries/yaml/*.scm` of nvim-treesitter,
+and `textobjects/yaml.scm` is the file of nvim-treesitter-textobjects, at the commits above. Unchanged.
+## ini, diff, make, dockerfile
+
+From the same two repositories and commits as above, unchanged except that `make.scm` has one pattern added
+at its end, for the `)` of `$(shell ...)` (the reason is there). Neither repository has an indents file for
+them; dockerfile has no folds file, and only dockerfile has a textobjects file.
+## toml, css, html, xml, rust, sql
+
+From the same two repositories and commits as above, unchanged. `html.scm`, `indents/html.scm` and
+`injections/html.scm` are the `html_tags` file followed by the `html` file, which inherits it. xml and sql
+have no textobjects file.

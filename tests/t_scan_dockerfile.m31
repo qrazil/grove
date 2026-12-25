@@ -1,0 +1,52 @@
+/* The Dockerfile external scanner, driven directly: heredoc markers, the lines and ends of a queue of
+ * heredocs, and the saved state. Token indices are the order of the grammar's `externals`
+ * (GRV_scan_dockerfile). */
+
+import core.GRV_scan;
+import core.GRV_scan_dockerfile;
+import tests.GRV_check;
+
+GRV_check.Check check = GRV_check.Check();
+
+// scan from `from`: [token index, token start, token end]
+List<int> run(GRV_scan.Scanner scanner, str text, int from, List<int> wanted) {
+    List<bool> valid = [];
+    for (int index in 0 .. 5) {
+        valid.push(wanted.contains(index));
+    }
+    GRV_scan.ScanLexer lexer = GRV_scan.ScanLexer(text);
+    lexer.position = from;
+    lexer.token_start = from;
+    lexer.farthest = from;
+    int index = scanner.scan(lexer, valid);
+    return [index, lexer.token_start, lexer.token_end()];
+}
+
+GRV_scan.Scanner scanner = GRV_scan_dockerfile.DockerfileScanner();
+check.eq_int("a line break without a heredoc is not ours", run(scanner, "\nRUN", 0, [0, 3])[0], -1);
+check.eq_int("one < is not a marker", run(scanner, "< a", 0, [0])[0], -1);
+check.eq_int("a quote must close", run(scanner, "<<\"A", 0, [0])[0], -1);
+scanner.restore([]);
+List<int> got = run(scanner, " <<A x", 0, [0]);
+check.eq_int("a marker", got[0], 0);
+check.eq_int("starts after the padding", got[1], 1);
+check.eq_int("and ends with its word", got[2], 4);
+got = run(scanner, "<<-'B C' y", 0, [0]);
+check.eq_int("a quoted, stripping marker", got[0], 0);
+check.eq_int("ends with its quote", got[2], 8);
+bytes saved = scanner.save();
+check.eq_int("the state is two flags, ` A`, `-B C` and three zeros", saved.size(), 11);
+check.eq_int("the line break is a token now", run(scanner, "\nx", 0, [0, 3])[0], 3);
+got = run(scanner, "  Ax\nA\n", 0, [1, 2]);
+check.eq_int("a line that does not start with the delimiter is content", got[0], 1);
+check.eq_int("with its leading blanks, up to the line break", got[2], 4);
+check.eq_int("the delimiter ends the first heredoc", run(scanner, "A\n", 0, [1, 2])[0], 2);
+got = run(scanner, "\tB C\n", 0, [1, 2]);
+check.eq_int("the second one strips blanks before its delimiter", got[0], 2);
+check.eq_int("which are padding", got[1], 1);
+check.eq_int("then none is open", run(scanner, "B C\n", 0, [1, 2])[0], -1);
+check.eq_int("and the state is the initial one", scanner.save().size(), 3);
+scanner.restore(saved);
+check.eq_str("a restored state saves the same", scanner.save().hex(), saved.hex());
+check.eq_int("and closes the first heredoc", run(scanner, "A", 0, [1, 2])[0], 2);
+check.finish();

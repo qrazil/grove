@@ -1,0 +1,24 @@
+%YAML 1.2
+%TAG !e! tag:example.org,2000:
+---
+first: 1
+...
+# between the documents
+---
+- &anchor value
+- *anchor
+- !!str 12
+- !local {a: b}
+- !<tag:example.org,2000:x> y
+- !e!thing
+  z: 1
+--- |
+ text in the root
+--- # an empty one
+---
+base: &base
+  a: 1
+derived:
+  <<: *base
+  b: 2
+...

@@ -59,6 +59,11 @@ for line in io.lines(manifest) do
       local parser = vim.treesitter.get_string_parser(text, lang)
       local tree = parser:parse()[1]
       walk(tree:root(), out, 0, nil)
+      if tree:root():has_error() and not (table.concat(out, "\n"):find("(ERROR", 1, true) or table.concat(out, "\n"):find("(MISSING", 1, true)) then
+        -- a missing hidden token (HTML's implicit end tag) is not among the children: say so, or the
+        -- tree would pass for one of valid text
+        out[#out + 1] = "(MISSING hidden token)"
+      end
     end)
     local o = assert(io.open(out_dir .. "/" .. path:gsub("/", "__") .. ".sexp", "w"))
     if ok then

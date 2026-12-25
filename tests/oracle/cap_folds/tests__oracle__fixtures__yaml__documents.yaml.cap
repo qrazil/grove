@@ -1,0 +1,14 @@
+@@ yaml tests/oracle/fixtures/yaml/documents.yaml
+fold 3 0 3 8
+fold 7 0 7 15
+fold 8 0 8 9
+fold 9 0 9 10
+fold 10 0 10 15
+fold 11 0 11 29
+fold 12 0 13 6
+fold 13 2 13 6
+fold 18 0 19 6
+fold 19 2 19 6
+fold 20 0 22 6
+fold 21 2 21 11
+fold 22 2 22 6

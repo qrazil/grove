@@ -1,0 +1,19 @@
+@@ m31 tests/oracle/fixtures/m31/statements.m31
+fold 0 0 0 27
+fold 2 0 6 1
+fold 8 0 10 1
+fold 12 0 40 1
+fold 15 4 33 5
+fold 16 8 32 9
+fold 17 12 19 13
+fold 20 12 22 13
+fold 23 12 31 13
+fold 24 16 30 17
+fold 26 18 30 17
+fold 26 23 30 17
+fold 28 18 30 17
+fold 34 4 38 5
+fold 35 8 37 9
+fold 42 0 47 1
+fold 43 4 45 5
+fold 50 14 50 62

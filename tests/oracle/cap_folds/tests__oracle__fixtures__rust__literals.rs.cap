@@ -1,0 +1,20 @@
+@@ rust tests/oracle/fixtures/rust/literals.rs
+fold 0 0 18 1
+fold 0 14 18 1
+fold 1 4 1 29
+fold 2 4 2 35
+fold 3 4 3 28
+fold 4 4 5 14
+fold 6 4 6 31
+fold 7 4 7 21
+fold 8 4 8 23
+fold 9 4 9 20
+fold 10 4 10 16
+fold 11 4 11 15
+fold 12 4 12 37
+fold 13 4 13 17
+fold 14 4 14 21
+fold 14 12 14 20
+fold 15 4 15 44
+fold 16 4 16 18
+fold 17 4 17 27

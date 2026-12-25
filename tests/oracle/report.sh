@@ -18,9 +18,21 @@ case "$lang" in
     c) pattern='*.[ch]' ;;
     lua) pattern='*.lua' ;;
     bash) pattern='*.sh' ;;
+    m31) pattern='*.m31' ;;
     python) pattern='*.py' ;;
     javascript) pattern='*.js' ;;
     typescript) pattern='*.ts' ;;
+    yaml) pattern='*.y*ml' ;;
+    ini) pattern='*.ini' ;;
+    diff) pattern='*.patch' ;;
+    make) pattern='Makefile' ;;
+    dockerfile) pattern='Dockerfile*' ;;
+    toml) pattern='*.toml' ;;
+    css) pattern='*.css' ;;
+    html) pattern='*.html' ;;
+    xml) pattern='*.xml' ;;
+    rust) pattern='*.rs' ;;
+    sql) pattern='*.sql' ;;
     *) echo "unknown language $lang" >&2; exit 2 ;;
 esac
 work=$(mktemp -d)
