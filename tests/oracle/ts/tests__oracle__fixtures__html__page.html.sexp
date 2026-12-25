@@ -1,14 +1,14 @@
 @@ html tests/oracle/fixtures/html/page.html
-(document	0-571
+(document	0-547
   (doctype	0-15)
-  (element	16-570
+  (element	16-546
     (start_tag	16-32
       (tag_name	17-21)
       (attribute	22-31
         (attribute_name	22-26)
         (quoted_attribute_value	27-31
           (attribute_value	28-30))))
-    (element	35-310
+    (element	35-286
       (start_tag	35-41
         (tag_name	36-40))
       (element	46-73
@@ -35,92 +35,92 @@
             (attribute_name	128-132)
             (quoted_attribute_value	133-143
               (attribute_value	134-142)))))
-      (style_element	149-199
+      (style_element	149-187
         (start_tag	149-156
           (tag_name	150-155))
-        (raw_text	156-191)
-        (end_tag	191-199
-          (tag_name	193-198)))
-      (script_element	204-300
-        (start_tag	204-241
-          (tag_name	205-211)
-          (attribute	212-234
-            (attribute_name	212-216)
-            (quoted_attribute_value	217-234
-              (attribute_value	218-233)))
-          (attribute	235-240
-            (attribute_name	235-240)))
-        (raw_text	241-291)
-        (end_tag	291-300
-          (tag_name	293-299)))
-      (end_tag	303-310
-        (tag_name	305-309)))
-    (element	313-562
-      (start_tag	313-346
-        (tag_name	314-318)
-        (attribute	319-329
-          (attribute_name	319-324)
-          (attribute_value	325-329))
-        (attribute	330-338
-          (attribute_name	330-332)
-          (quoted_attribute_value	333-338
-            (attribute_value	334-337)))
-        (attribute	339-345
-          (attribute_name	339-345)))
-      (comment	351-384)
-      (element	389-414
-        (start_tag	389-393
-          (tag_name	390-392))
-        (text	393-398)
-        (entity	399-404)
-        (text	405-409)
-        (end_tag	409-414
-          (tag_name	411-413)))
-      (element	419-482
-        (start_tag	419-422
-          (tag_name	420-421))
-        (text	422-431)
-        (element	432-443
-          (start_tag	432-435
-            (tag_name	433-434))
-          (text	435-439)
-          (end_tag	439-443
-            (tag_name	441-442)))
-        (text	443-444)
-        (element	445-462
-          (start_tag	445-449
-            (tag_name	446-448))
-          (text	449-457)
-          (end_tag	457-462
-            (tag_name	459-461)))
-        (text	463-468)
-        (element	468-478
-          (start_tag	468-472
-            (tag_name	469-471))
-          (text	472-478))
-        (end_tag	478-482
-          (tag_name	480-481)))
-      (element	487-519
-        (self_closing_tag	487-519
-          (tag_name	488-491)
-          (attribute	492-503
-            (attribute_name	492-495)
-            (quoted_attribute_value	496-503
-              (attribute_value	497-502)))
-          (attribute	504-517
-            (attribute_name	504-507)
-            (quoted_attribute_value	508-517
-              (attribute_value	509-516)))))
-      (element	524-555
-        (start_tag	524-552
-          (tag_name	525-530)
-          (attribute	531-542
-            (attribute_name	531-535)
-            (quoted_attribute_value	536-542
-              (attribute_value	537-541)))
-          (attribute	543-551
-            (attribute_name	543-551))))
-      (end_tag	555-562
-        (tag_name	557-561)))
-    (end_tag	563-570
-      (tag_name	565-569))))
+        (raw_text	156-179)
+        (end_tag	179-187
+          (tag_name	181-186)))
+      (script_element	192-276
+        (start_tag	192-229
+          (tag_name	193-199)
+          (attribute	200-222
+            (attribute_name	200-204)
+            (quoted_attribute_value	205-222
+              (attribute_value	206-221)))
+          (attribute	223-228
+            (attribute_name	223-228)))
+        (raw_text	229-267)
+        (end_tag	267-276
+          (tag_name	269-275)))
+      (end_tag	279-286
+        (tag_name	281-285)))
+    (element	289-538
+      (start_tag	289-322
+        (tag_name	290-294)
+        (attribute	295-305
+          (attribute_name	295-300)
+          (attribute_value	301-305))
+        (attribute	306-314
+          (attribute_name	306-308)
+          (quoted_attribute_value	309-314
+            (attribute_value	310-313)))
+        (attribute	315-321
+          (attribute_name	315-321)))
+      (comment	327-360)
+      (element	365-390
+        (start_tag	365-369
+          (tag_name	366-368))
+        (text	369-374)
+        (entity	375-380)
+        (text	381-385)
+        (end_tag	385-390
+          (tag_name	387-389)))
+      (element	395-458
+        (start_tag	395-398
+          (tag_name	396-397))
+        (text	398-407)
+        (element	408-419
+          (start_tag	408-411
+            (tag_name	409-410))
+          (text	411-415)
+          (end_tag	415-419
+            (tag_name	417-418)))
+        (text	419-420)
+        (element	421-438
+          (start_tag	421-425
+            (tag_name	422-424))
+          (text	425-433)
+          (end_tag	433-438
+            (tag_name	435-437)))
+        (text	439-444)
+        (element	444-454
+          (start_tag	444-448
+            (tag_name	445-447))
+          (text	448-454))
+        (end_tag	454-458
+          (tag_name	456-457)))
+      (element	463-495
+        (self_closing_tag	463-495
+          (tag_name	464-467)
+          (attribute	468-479
+            (attribute_name	468-471)
+            (quoted_attribute_value	472-479
+              (attribute_value	473-478)))
+          (attribute	480-493
+            (attribute_name	480-483)
+            (quoted_attribute_value	484-493
+              (attribute_value	485-492)))))
+      (element	500-531
+        (start_tag	500-528
+          (tag_name	501-506)
+          (attribute	507-518
+            (attribute_name	507-511)
+            (quoted_attribute_value	512-518
+              (attribute_value	513-517)))
+          (attribute	519-527
+            (attribute_name	519-527))))
+      (end_tag	531-538
+        (tag_name	533-537)))
+    (end_tag	539-546
+      (tag_name	541-545))))
