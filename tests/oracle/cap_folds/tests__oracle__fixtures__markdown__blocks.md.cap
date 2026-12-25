@@ -1,0 +1,10 @@
+@@ markdown tests/oracle/fixtures/markdown/blocks.md
+fold 0 0 33 1
+fold 11 0 33 1
+fold 15 0 18 31
+fold 19 0 19 14
+fold 21 0 28 15
+fold 22 0 26 13
+fold 23 2 26 13
+fold 30 0 30 6
+fold 32 0 33 1

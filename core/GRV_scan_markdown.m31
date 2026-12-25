@@ -1,0 +1,1029 @@
+/* Markdown's external scanner for block structure (tree-sitter-markdown, tree-sitter-markdown/src/scanner.c, 1597
+ * lines, commit 413285231ce8fa8b11e7074bbe265b48aa7277f9, MIT, Copyright (c) 2021 Matthias Deiml), rewritten function
+ * by function.
+ *
+ * CommonMark's block structure is a stack of open containers (block quotes, list items, code blocks, html blocks) that
+ * every new line has to match from the outside in before anything else is read: the scanner keeps the stack, matches it
+ * (BLOCK_CONTINUATION, BLOCK_CLOSE), recognises what opens a block, and at the end of a line inside a paragraph looks
+ * ahead, `is_simulating`, whether the next line interrupts it (LINE_ENDING) or goes on with it (SOFT_LINE_ENDING).
+ *
+ * The parse functions return the index of the token (the order of the grammar's `externals`), or -1; where the original
+ * returns true with `result_symbol` set. The one-byte fields wrap at 256 as there. The state is saved with one byte per
+ * open block where the original writes an int. */
+
+import core.GRV_scan;
+import core.GRV_scan_markdown_inline;
+
+const int LINE_ENDING = 0;
+const int SOFT_LINE_ENDING = 1;
+const int BLOCK_CLOSE = 2;
+const int BLOCK_CONTINUATION = 3;
+const int BLOCK_QUOTE_START = 4;
+const int INDENTED_CHUNK_START = 5;
+const int ATX_H1_MARKER = 6;
+const int SETEXT_H1_UNDERLINE = 12;
+const int SETEXT_H2_UNDERLINE = 13;
+const int THEMATIC_BREAK = 14;
+const int LIST_MARKER_MINUS = 15;
+const int LIST_MARKER_PLUS = 16;
+const int LIST_MARKER_STAR = 17;
+const int LIST_MARKER_PARENTHESIS = 18;
+const int LIST_MARKER_DOT = 19;
+const int LIST_MARKER_MINUS_DONT_INTERRUPT = 20;
+const int LIST_MARKER_PLUS_DONT_INTERRUPT = 21;
+const int LIST_MARKER_STAR_DONT_INTERRUPT = 22;
+const int LIST_MARKER_PARENTHESIS_DONT_INTERRUPT = 23;
+const int LIST_MARKER_DOT_DONT_INTERRUPT = 24;
+const int FENCED_CODE_BLOCK_START_BACKTICK = 25;
+const int FENCED_CODE_BLOCK_START_TILDE = 26;
+const int BLANK_LINE_START = 27;
+const int FENCED_CODE_BLOCK_END_BACKTICK = 28;
+const int FENCED_CODE_BLOCK_END_TILDE = 29;
+const int HTML_BLOCK_1_START = 30;
+const int HTML_BLOCK_1_END = 31;
+const int HTML_BLOCK_2_START = 32;
+const int HTML_BLOCK_3_START = 33;
+const int HTML_BLOCK_4_START = 34;
+const int HTML_BLOCK_5_START = 35;
+const int HTML_BLOCK_6_START = 36;
+const int HTML_BLOCK_7_START = 37;
+const int CLOSE_BLOCK = 38;
+const int NO_INDENTED_CHUNK = 39;
+const int ERROR = 40;
+const int TRIGGER_ERROR = 41;
+const int TOKEN_EOF = 42;
+const int MINUS_METADATA = 43;
+const int PLUS_METADATA = 44;
+const int PIPE_TABLE_START = 45;
+const int PIPE_TABLE_LINE_ENDING = 46;
+const int TOKEN_COUNT = 47;
+/* Kinds of open block. LIST_ITEM + n is a list item whose content begins n columns further than the least, 2;
+ * ANONYMOUS is any block the grammar closes itself. */
+const int BLOCK_QUOTE = 0;
+const int INDENTED_CODE_BLOCK = 1;
+const int LIST_ITEM = 2;
+const int LIST_ITEM_MAX_INDENTATION = 17;
+const int FENCED_CODE_BLOCK = 18;
+const int ANONYMOUS = 19;
+// matching the open blocks at the beginning of a line
+const int STATE_MATCHING = 1;
+// the last line break was inside a paragraph
+const int STATE_WAS_SOFT_LINE_BREAK = 2;
+// the innermost block is to be closed after the next line break
+const int STATE_CLOSE_BLOCK = 16;
+// `_`, `.`, `:` and `-`
+const List<int> ATTRIBUTE_NAME_MARKS = [95, 46, 58, 45];
+// what ends an unquoted value: a blank, a line break or one of " ' = < > `
+const List<int> ATTRIBUTE_VALUE_ENDS = [32, 9, 34, 39, 61, 60, 62, 96, 10, 13];
+const List<str> HTML_TAGS_RULE_1 = ["pre", "script", "style"];
+
+const List<str> HTML_TAGS_RULE_7 = [
+    "address", "article", "aside", "base", "basefont", "blockquote", "body", "caption", "center", "col", "colgroup",
+    "dd", "details", "dialog", "dir", "div", "dl", "dt", "fieldset", "figcaption", "figure", "footer", "form", "frame",
+    "frameset", "h1", "h2", "h3", "h4", "h5", "h6", "head", "header", "hr", "html", "iframe", "legend", "li", "link",
+    "main", "menu", "menuitem", "nav", "noframes", "ol", "optgroup", "option", "p", "param", "section", "source",
+    "summary", "table", "tbody", "td", "tfoot", "th", "thead", "title", "tr", "track", "ul"
+];
+
+// the tokens that may interrupt a paragraph
+List<bool> paragraph_interrupts() {
+    List<bool> flags = [];
+    for (int token in 0 .. TOKEN_COUNT) {
+        bool is_interrupting = token == BLOCK_QUOTE_START || (token >= ATX_H1_MARKER && token <= LIST_MARKER_DOT);
+        is_interrupting = is_interrupting || (token >= FENCED_CODE_BLOCK_START_BACKTICK && token <= BLANK_LINE_START);
+        is_interrupting = is_interrupting || token == HTML_BLOCK_1_START || (token >= HTML_BLOCK_2_START && token <= HTML_BLOCK_6_START);
+        flags.push(is_interrupting || token == PIPE_TABLE_START);
+    }
+    return flags;
+}
+
+pub type MarkdownScanner {
+    List<int> open_blocks = [];
+    // STATE_ flags
+    int state = 0;
+    // blocks matched so far on this line
+    int matched = 0;
+    // indentation consumed and not used yet: a tab may be split between tokens
+    int indentation = 0;
+    // the column modulo 4, for the width of a tab
+    int column = 0;
+    // delimiter length of the open fenced code block
+    int fence_length = 0;
+    bool is_simulating = false;
+    List<bool> interrupts = paragraph_interrupts();
+}
+
+void MarkdownScanner.push_block(int block) {
+    if (!is_simulating) {
+        open_blocks.push(block);
+    }
+}
+
+void MarkdownScanner.mark_end(GRV_scan.ScanLexer lexer) {
+    if (!is_simulating) {
+        lexer.mark_end();
+    }
+}
+
+bool MarkdownScanner.is_all_matched() {
+    return matched == open_blocks.size();
+}
+
+void MarkdownScanner.clear_state(int flag) {
+    if ((state & flag) != 0) {
+        state = state - flag;
+    }
+}
+
+// advance one character and return its width in columns, a tab reaching the next multiple of 4
+int MarkdownScanner.advance(GRV_scan.ScanLexer lexer) {
+    int width = 1;
+    if (lexer.lookahead() == 9) {
+        width = 4 - column;
+        column = 0;
+    } else {
+        column = (column + 1) % 4;
+    }
+    lexer.advance(false);
+    return width;
+}
+
+// advance over blanks and return their width
+int MarkdownScanner.skip_blanks(GRV_scan.ScanLexer lexer) {
+    int width = 0;
+    while (is_blank(lexer.lookahead())) {
+        width = width + advance(lexer);
+    }
+    return width & 255;
+}
+
+// advance over one line break (`\n`, `\r` or `\r\n`), or over whatever character is there
+void MarkdownScanner.advance_line_break(GRV_scan.ScanLexer lexer) {
+    bool is_return = lexer.lookahead() == 13;
+    advance(lexer);
+    if (is_return && lexer.lookahead() == 10) {
+        advance(lexer);
+    }
+}
+
+// consume indentation until there are `wanted` columns of it
+void MarkdownScanner.gather_indentation(GRV_scan.ScanLexer lexer, int wanted) {
+    while (indentation < wanted && is_blank(lexer.lookahead())) {
+        indentation = indentation + advance(lexer);
+    }
+}
+
+// consume what makes this line belong to `block`: indentation, or the `>` of a quote; false if it does not
+bool MarkdownScanner.did_match(GRV_scan.ScanLexer lexer, int block) {
+    if (block == INDENTED_CODE_BLOCK) {
+        gather_indentation(lexer, 4);
+        if (indentation >= 4 && !is_newline(lexer.lookahead())) {
+            indentation = indentation - 4;
+            return true;
+        }
+        return false;
+    }
+    if (block >= LIST_ITEM && block <= LIST_ITEM_MAX_INDENTATION) {
+        // content of the item starts at this column or further
+        int least = block - LIST_ITEM + 2;
+        gather_indentation(lexer, least);
+        if (indentation >= least) {
+            indentation = indentation - least;
+            return true;
+        }
+        if (is_newline(lexer.lookahead())) {
+            indentation = 0;
+            return true;
+        }
+        return false;
+    }
+    if (block == BLOCK_QUOTE) {
+        indentation = (indentation + skip_blanks(lexer)) & 255;
+        if (lexer.lookahead() == 62) {
+            advance(lexer);
+            indentation = 0;
+            if (is_blank(lexer.lookahead())) {
+                indentation = advance(lexer) - 1;
+            }
+            return true;
+        }
+        return false;
+    }
+    return true;
+}
+
+int MarkdownScanner.parse_fenced_code_block(GRV_scan.ScanLexer lexer, List<bool> valid, int delimiter) {
+    int start_token = FENCED_CODE_BLOCK_START_TILDE;
+    int end_token = FENCED_CODE_BLOCK_END_TILDE;
+    if (delimiter == 96) {
+        start_token = FENCED_CODE_BLOCK_START_BACKTICK;
+        end_token = FENCED_CODE_BLOCK_END_BACKTICK;
+    }
+    int level = 0;
+    while (lexer.lookahead() == delimiter) {
+        advance(lexer);
+        level = (level + 1) & 255;
+    }
+    mark_end(lexer);
+    // where it can close the open block that is the only reading
+    if (valid[end_token] && indentation < 4 && level >= fence_length) {
+        skip_blanks(lexer);
+        if (is_newline(lexer.lookahead())) {
+            fence_length = 0;
+            return end_token;
+        }
+    }
+    if (valid[start_token] && level >= 3) {
+        if (delimiter == 96) {
+            // the info string of a backtick fence has no backtick
+            while (!is_newline(lexer.lookahead()) && !lexer.is_at_end()) {
+                if (lexer.lookahead() == 96) {
+                    return -1;
+                }
+                advance(lexer);
+            }
+        }
+        push_block(FENCED_CODE_BLOCK);
+        fence_length = level;
+        indentation = 0;
+        return start_token;
+    }
+    return -1;
+}
+
+/* Open a list item whose marker is followed by `after` columns (`more` is what the marker is wider than one
+ * character): with up to 4 the content starts there, with more it is an indented code block one column after the
+ * marker and the rest of the indentation is kept for it. */
+void MarkdownScanner.open_list_item(int after, int more) {
+    int extra = after - 1;
+    if (extra <= 3) {
+        extra = extra + indentation;
+        indentation = 0;
+    } else {
+        int marker_indentation = indentation;
+        indentation = extra;
+        extra = marker_indentation;
+    }
+    push_block(LIST_ITEM + extra + more);
+}
+
+int MarkdownScanner.parse_star(GRV_scan.ScanLexer lexer, List<bool> valid) {
+    advance(lexer);
+    mark_end(lexer);
+    int star_count = 1;
+    int extra = 0;
+    while (lexer.lookahead() == 42 || is_blank(lexer.lookahead())) {
+        if (lexer.lookahead() == 42) {
+            if (star_count == 1 && extra >= 1 && valid[LIST_MARKER_STAR]) {
+                // if this turns out to be a list item the marker ends here
+                mark_end(lexer);
+            }
+            star_count = star_count + 1;
+            advance(lexer);
+        } else if (star_count == 1) {
+            extra = (extra + advance(lexer)) & 255;
+        } else {
+            advance(lexer);
+        }
+    }
+    bool is_line_end = is_newline(lexer.lookahead());
+    int marker = LIST_MARKER_STAR;
+    if (star_count == 1 && is_line_end) {
+        extra = 1;
+        // an empty item does not interrupt a paragraph
+        if (is_all_matched()) {
+            marker = LIST_MARKER_STAR_DONT_INTERRUPT;
+        }
+    }
+    if (valid[THEMATIC_BREAK] && star_count >= 3 && is_line_end && indentation < 4) {
+        mark_end(lexer);
+        indentation = 0;
+        return THEMATIC_BREAK;
+    }
+    if (valid[marker] && extra >= 1) {
+        if (star_count == 1) {
+            mark_end(lexer);
+        }
+        open_list_item(extra, 0);
+        return marker;
+    }
+    return -1;
+}
+
+int MarkdownScanner.parse_thematic_break_underscore(GRV_scan.ScanLexer lexer, List<bool> valid) {
+    advance(lexer);
+    mark_end(lexer);
+    int count = 1;
+    while (lexer.lookahead() == 95 || is_blank(lexer.lookahead())) {
+        if (lexer.lookahead() == 95) {
+            count = count + 1;
+        }
+        advance(lexer);
+    }
+    if (count >= 3 && is_newline(lexer.lookahead()) && valid[THEMATIC_BREAK]) {
+        mark_end(lexer);
+        indentation = 0;
+        return THEMATIC_BREAK;
+    }
+    return -1;
+}
+
+int MarkdownScanner.parse_block_quote(GRV_scan.ScanLexer lexer, List<bool> valid) {
+    if (!valid[BLOCK_QUOTE_START]) {
+        return -1;
+    }
+    advance(lexer);
+    indentation = 0;
+    if (is_blank(lexer.lookahead())) {
+        indentation = advance(lexer) - 1;
+    }
+    push_block(BLOCK_QUOTE);
+    return BLOCK_QUOTE_START;
+}
+
+int MarkdownScanner.parse_atx_heading(GRV_scan.ScanLexer lexer, List<bool> valid) {
+    if (valid[ATX_H1_MARKER] && indentation <= 3) {
+        mark_end(lexer);
+        int level = 0;
+        while (lexer.lookahead() == 35 && level <= 6) {
+            advance(lexer);
+            level = level + 1;
+        }
+        if (level <= 6 && (is_blank(lexer.lookahead()) || is_newline(lexer.lookahead()))) {
+            indentation = 0;
+            mark_end(lexer);
+            return ATX_H1_MARKER + level - 1;
+        }
+    }
+    return -1;
+}
+
+int MarkdownScanner.parse_setext_underline(GRV_scan.ScanLexer lexer, List<bool> valid) {
+    if (valid[SETEXT_H1_UNDERLINE] && is_all_matched()) {
+        mark_end(lexer);
+        while (lexer.lookahead() == 61) {
+            advance(lexer);
+        }
+        skip_blanks(lexer);
+        if (is_newline(lexer.lookahead())) {
+            mark_end(lexer);
+            return SETEXT_H1_UNDERLINE;
+        }
+    }
+    return -1;
+}
+
+/* From the end of the opening line of front matter to the closing line of exactly three `delimiter`, its line break
+ * included; false if the text ends first. */
+bool MarkdownScanner.did_find_metadata_end(GRV_scan.ScanLexer lexer, int delimiter) {
+    while (true) {
+        advance_line_break(lexer);
+        int count = 0;
+        while (lexer.lookahead() == delimiter) {
+            count = count + 1;
+            advance(lexer);
+        }
+        if (count == 3) {
+            skip_blanks(lexer);
+            if (is_newline(lexer.lookahead())) {
+                advance_line_break(lexer);
+                mark_end(lexer);
+                return true;
+            }
+        }
+        while (!is_newline(lexer.lookahead()) && !lexer.is_at_end()) {
+            advance(lexer);
+        }
+        if (lexer.is_at_end()) {
+            return false;
+        }
+    }
+}
+
+int MarkdownScanner.parse_plus(GRV_scan.ScanLexer lexer, List<bool> valid) {
+    if (indentation > 3 || !(valid[LIST_MARKER_PLUS] || valid[LIST_MARKER_PLUS_DONT_INTERRUPT] || valid[PLUS_METADATA])) {
+        return -1;
+    }
+    advance(lexer);
+    if (valid[PLUS_METADATA] && lexer.lookahead() == 43) {
+        advance(lexer);
+        if (lexer.lookahead() != 43) {
+            return -1;
+        }
+        advance(lexer);
+        skip_blanks(lexer);
+        if (is_newline(lexer.lookahead()) && did_find_metadata_end(lexer, 43)) {
+            return PLUS_METADATA;
+        }
+        return -1;
+    }
+    int extra = skip_blanks(lexer);
+    int marker = LIST_MARKER_PLUS;
+    if (is_newline(lexer.lookahead())) {
+        extra = 1;
+        if (is_all_matched()) {
+            marker = LIST_MARKER_PLUS_DONT_INTERRUPT;
+        }
+    }
+    if (extra >= 1 && valid[marker]) {
+        open_list_item(extra, 0);
+        return marker;
+    }
+    return -1;
+}
+
+int MarkdownScanner.parse_ordered_list_marker(GRV_scan.ScanLexer lexer, List<bool> valid) {
+    if (indentation > 3 || !(valid[LIST_MARKER_PARENTHESIS] || valid[LIST_MARKER_DOT] || valid[LIST_MARKER_PARENTHESIS_DONT_INTERRUPT] || valid[LIST_MARKER_DOT_DONT_INTERRUPT])) {
+        return -1;
+    }
+    int digits = 1;
+    // only an item that starts with 1 interrupts a paragraph
+    bool is_not_interrupting = lexer.lookahead() != 49;
+    advance(lexer);
+    while (is_digit(lexer.lookahead())) {
+        is_not_interrupting = true;
+        digits = digits + 1;
+        advance(lexer);
+    }
+    int marker = LIST_MARKER_DOT;
+    int quiet_marker = LIST_MARKER_DOT_DONT_INTERRUPT;
+    if (lexer.lookahead() == 41) {
+        marker = LIST_MARKER_PARENTHESIS;
+        quiet_marker = LIST_MARKER_PARENTHESIS_DONT_INTERRUPT;
+    } else if (lexer.lookahead() != 46) {
+        return -1;
+    }
+    if (digits > 9) {
+        return -1;
+    }
+    advance(lexer);
+    int extra = skip_blanks(lexer);
+    if (is_newline(lexer.lookahead())) {
+        extra = 1;
+        is_not_interrupting = true;
+    }
+    int needed = marker;
+    if (is_not_interrupting && is_all_matched()) {
+        needed = quiet_marker;
+    }
+    if (extra >= 1 && valid[needed]) {
+        open_list_item(extra, digits);
+        // as the original: the interrupting token, also when the other one was asked for
+        return marker;
+    }
+    return -1;
+}
+
+int MarkdownScanner.parse_minus(GRV_scan.ScanLexer lexer, List<bool> valid) {
+    if (indentation > 3 || !(valid[LIST_MARKER_MINUS] || valid[LIST_MARKER_MINUS_DONT_INTERRUPT] || valid[SETEXT_H2_UNDERLINE] || valid[THEMATIC_BREAK] || valid[MINUS_METADATA])) {
+        return -1;
+    }
+    mark_end(lexer);
+    bool has_whitespace = false;
+    bool is_minus_after_whitespace = false;
+    int minus_count = 0;
+    int extra = 0;
+    while (lexer.lookahead() == 45 || is_blank(lexer.lookahead())) {
+        if (lexer.lookahead() == 45) {
+            if (minus_count == 1 && extra >= 1) {
+                mark_end(lexer);
+            }
+            minus_count = minus_count + 1;
+            advance(lexer);
+            is_minus_after_whitespace = has_whitespace;
+        } else {
+            if (minus_count == 1) {
+                extra = (extra + advance(lexer)) & 255;
+            } else {
+                advance(lexer);
+            }
+            has_whitespace = true;
+        }
+    }
+    bool is_line_end = is_newline(lexer.lookahead());
+    int marker = LIST_MARKER_MINUS;
+    if (minus_count == 1 && is_line_end) {
+        extra = 1;
+        if (is_all_matched()) {
+            marker = LIST_MARKER_MINUS_DONT_INTERRUPT;
+        }
+    }
+    int token = -1;
+    // a setext underline cannot be a lazy continuation
+    if (valid[SETEXT_H2_UNDERLINE] && minus_count >= 1 && !is_minus_after_whitespace && is_line_end && is_all_matched()) {
+        token = SETEXT_H2_UNDERLINE;
+    } else if (valid[THEMATIC_BREAK] && minus_count >= 3 && is_line_end) {
+        token = THEMATIC_BREAK;
+    } else if (valid[marker] && minus_count >= 1 && extra >= 1) {
+        if (minus_count == 1) {
+            mark_end(lexer);
+        }
+        open_list_item(extra, 0);
+        return marker;
+    }
+    if (token >= 0) {
+        mark_end(lexer);
+        indentation = 0;
+    }
+    if (minus_count == 3 && !is_minus_after_whitespace && is_line_end && valid[MINUS_METADATA] && did_find_metadata_end(lexer, 45)) {
+        return MINUS_METADATA;
+    }
+    return token;
+}
+
+// after a `<!`: the start of a comment, a declaration or a CDATA section, or -1
+int MarkdownScanner.parse_html_declaration(GRV_scan.ScanLexer lexer, List<bool> valid) {
+    if (lexer.lookahead() == 45) {
+        advance(lexer);
+        if (lexer.lookahead() == 45 && valid[HTML_BLOCK_2_START]) {
+            advance(lexer);
+            return HTML_BLOCK_2_START;
+        }
+    } else if (lexer.lookahead() >= 65 && lexer.lookahead() <= 90 && valid[HTML_BLOCK_4_START]) {
+        advance(lexer);
+        return HTML_BLOCK_4_START;
+    } else if (lexer.lookahead() == 91) {
+        advance(lexer);
+        str wanted = "CDATA";
+        int index = 0;
+        while (index < wanted.size() && lexer.lookahead() == wanted.byte_at(index)) {
+            advance(lexer);
+            index = index + 1;
+        }
+        if (index == wanted.size() && lexer.lookahead() == 91 && valid[HTML_BLOCK_5_START]) {
+            advance(lexer);
+            return HTML_BLOCK_5_START;
+        }
+    }
+    return -1;
+}
+
+// the attributes of an opening tag up to its `>`, which is not consumed; false if they are malformed
+bool MarkdownScanner.can_scan_attributes(GRV_scan.ScanLexer lexer) {
+    bool has_whitespace = false;
+    while (true) {
+        if (is_blank(lexer.lookahead())) {
+            has_whitespace = true;
+            skip_blanks(lexer);
+        }
+        if (lexer.lookahead() == 47) {
+            advance(lexer);
+            return true;
+        }
+        if (lexer.lookahead() == 62) {
+            return true;
+        }
+        int first = lexer.lookahead();
+        if (!has_whitespace || !(is_letter(first) || first == 95 || first == 58)) {
+            return false;
+        }
+        has_whitespace = false;
+        advance(lexer);
+        while (is_letter(lexer.lookahead()) || is_digit(lexer.lookahead()) || ATTRIBUTE_NAME_MARKS.contains(lexer.lookahead())) {
+            advance(lexer);
+        }
+        if (is_blank(lexer.lookahead())) {
+            has_whitespace = true;
+            skip_blanks(lexer);
+        }
+        if (lexer.lookahead() == 61) {
+            advance(lexer);
+            has_whitespace = false;
+            skip_blanks(lexer);
+            if (!can_scan_attribute_value(lexer)) {
+                return false;
+            }
+        }
+    }
+}
+
+bool MarkdownScanner.can_scan_attribute_value(GRV_scan.ScanLexer lexer) {
+    int delimiter = lexer.lookahead();
+    if (delimiter == 39 || delimiter == 34) {
+        advance(lexer);
+        while (lexer.lookahead() != delimiter && !is_newline(lexer.lookahead()) && !lexer.is_at_end()) {
+            advance(lexer);
+        }
+        if (lexer.lookahead() != delimiter) {
+            return false;
+        }
+        advance(lexer);
+        return true;
+    }
+    int from = lexer.position;
+    while (!ATTRIBUTE_VALUE_ENDS.contains(lexer.lookahead()) && !lexer.is_at_end()) {
+        advance(lexer);
+    }
+    return lexer.position > from;
+}
+
+int MarkdownScanner.parse_html_block(GRV_scan.ScanLexer lexer, List<bool> valid) {
+    bool is_any_valid = false;
+    for (int token in HTML_BLOCK_1_START .. HTML_BLOCK_7_START + 1) {
+        is_any_valid = is_any_valid || valid[token];
+    }
+    if (!is_any_valid) {
+        return -1;
+    }
+    int token = html_block_token(lexer, valid);
+    if (token >= 0 && token != HTML_BLOCK_1_END) {
+        push_block(ANONYMOUS);
+    }
+    return token;
+}
+
+int MarkdownScanner.html_block_token(GRV_scan.ScanLexer lexer, List<bool> valid) {
+    advance(lexer);
+    if (lexer.lookahead() == 63 && valid[HTML_BLOCK_3_START]) {
+        advance(lexer);
+        return HTML_BLOCK_3_START;
+    }
+    if (lexer.lookahead() == 33) {
+        advance(lexer);
+        int declaration = parse_html_declaration(lexer, valid);
+        if (declaration >= 0) {
+            return declaration;
+        }
+    }
+    bool is_closing_tag = lexer.lookahead() == 47;
+    if (is_closing_tag) {
+        advance(lexer);
+    }
+    int name_from = lexer.position;
+    while (is_letter(lexer.lookahead())) {
+        advance(lexer);
+    }
+    if (lexer.position == name_from) {
+        return -1;
+    }
+    str name = lexer.text.substr(name_from, lexer.position).to_lower();
+    bool is_tag_closed = false;
+    if (name.size() < 11) {
+        int next = lexer.lookahead();
+        bool is_next_valid = is_blank(next) || is_newline(next) || next == 62;
+        if (is_next_valid && HTML_TAGS_RULE_1.contains(name)) {
+            if (is_closing_tag && valid[HTML_BLOCK_1_END]) {
+                return HTML_BLOCK_1_END;
+            }
+            if (!is_closing_tag && valid[HTML_BLOCK_1_START]) {
+                return HTML_BLOCK_1_START;
+            }
+        }
+        if (!is_next_valid && next == 47) {
+            advance(lexer);
+            if (lexer.lookahead() == 62) {
+                advance(lexer);
+                is_tag_closed = true;
+            }
+        }
+        if ((is_next_valid || is_tag_closed) && valid[HTML_BLOCK_6_START] && HTML_TAGS_RULE_7.contains(name)) {
+            return HTML_BLOCK_6_START;
+        }
+    }
+    if (!valid[HTML_BLOCK_7_START]) {
+        return -1;
+    }
+    if (!is_tag_closed) {
+        // the rest of the name, then a complete tag
+        while (is_letter(lexer.lookahead()) || is_digit(lexer.lookahead()) || lexer.lookahead() == 45) {
+            advance(lexer);
+        }
+        if (is_closing_tag) {
+            skip_blanks(lexer);
+        } else if (!can_scan_attributes(lexer)) {
+            return -1;
+        }
+        if (lexer.lookahead() != 62) {
+            return -1;
+        }
+        advance(lexer);
+    }
+    skip_blanks(lexer);
+    if (is_newline(lexer.lookahead())) {
+        return HTML_BLOCK_7_START;
+    }
+    return -1;
+}
+
+// a table starts (a token of no width) if the next line is a delimiter row with as many cells as this one
+int MarkdownScanner.parse_pipe_table(GRV_scan.ScanLexer lexer) {
+    mark_end(lexer);
+    int cell_count = 0;
+    bool has_starting_pipe = false;
+    bool has_ending_pipe = false;
+    if (lexer.lookahead() == 124) {
+        has_starting_pipe = true;
+        advance(lexer);
+    }
+    while (!is_newline(lexer.lookahead()) && !lexer.is_at_end()) {
+        int code = lexer.lookahead();
+        advance(lexer);
+        if (code == 124) {
+            cell_count = cell_count + 1;
+            has_ending_pipe = true;
+        } else {
+            if (!is_blank(code)) {
+                has_ending_pipe = false;
+            }
+            if (code == 92 && GRV_scan_markdown_inline.is_punctuation(lexer.lookahead())) {
+                advance(lexer);
+            }
+        }
+    }
+    if (cell_count == 0 && !(has_starting_pipe && has_ending_pipe)) {
+        return -1;
+    }
+    if (!has_ending_pipe) {
+        cell_count = cell_count + 1;
+    }
+    if (lexer.is_at_end()) {
+        return -1;
+    }
+    advance_line_break(lexer);
+    column = 0;
+    indentation = skip_blanks(lexer);
+    is_simulating = true;
+    for (int block in open_blocks) {
+        if (!did_match(lexer, block)) {
+            return -1;
+        }
+    }
+    int delimiter_count = 0;
+    if (lexer.lookahead() == 124) {
+        advance(lexer);
+    }
+    while (true) {
+        skip_blanks(lexer);
+        if (lexer.lookahead() == 124) {
+            delimiter_count = delimiter_count + 1;
+            advance(lexer);
+            continue;
+        }
+        if (lexer.lookahead() == 58) {
+            advance(lexer);
+            if (lexer.lookahead() != 45) {
+                return -1;
+            }
+        }
+        bool has_minus = false;
+        while (lexer.lookahead() == 45) {
+            has_minus = true;
+            advance(lexer);
+        }
+        if (has_minus) {
+            delimiter_count = delimiter_count + 1;
+        }
+        if (lexer.lookahead() == 58) {
+            if (!has_minus) {
+                return -1;
+            }
+            advance(lexer);
+        }
+        skip_blanks(lexer);
+        if (lexer.lookahead() == 124) {
+            if (!has_minus) {
+                delimiter_count = delimiter_count + 1;
+            }
+            advance(lexer);
+            continue;
+        }
+        if (!is_newline(lexer.lookahead())) {
+            return -1;
+        }
+        break;
+    }
+    if (cell_count != delimiter_count) {
+        return -1;
+    }
+    return PIPE_TABLE_START;
+}
+
+// what starts a block at this place, after its indentation was read; -2 if the line has nothing for the scanner
+int MarkdownScanner.parse_block_start(GRV_scan.ScanLexer lexer, List<bool> valid) {
+    int code = lexer.lookahead();
+    if (valid[INDENTED_CHUNK_START] && !valid[NO_INDENTED_CHUNK] && indentation >= 4 && !is_newline(code)) {
+        push_block(INDENTED_CODE_BLOCK);
+        indentation = indentation - 4;
+        return INDENTED_CHUNK_START;
+    }
+    if (is_newline(code)) {
+        if (valid[BLANK_LINE_START]) {
+            return BLANK_LINE_START;
+        }
+        return -2;
+    }
+    if (code == 96 || code == 126) {
+        return parse_fenced_code_block(lexer, valid, code);
+    }
+    if (code == 42) {
+        return parse_star(lexer, valid);
+    }
+    if (code == 95) {
+        return parse_thematic_break_underscore(lexer, valid);
+    }
+    if (code == 62) {
+        return parse_block_quote(lexer, valid);
+    }
+    if (code == 35) {
+        return parse_atx_heading(lexer, valid);
+    }
+    if (code == 61) {
+        return parse_setext_underline(lexer, valid);
+    }
+    if (code == 43) {
+        return parse_plus(lexer, valid);
+    }
+    if (is_digit(code)) {
+        return parse_ordered_list_marker(lexer, valid);
+    }
+    if (code == 45) {
+        return parse_minus(lexer, valid);
+    }
+    if (code == 60) {
+        return parse_html_block(lexer, valid);
+    }
+    if (valid[PIPE_TABLE_START]) {
+        return parse_pipe_table(lexer);
+    }
+    return -2;
+}
+
+// match the open blocks at the beginning of a line: BLOCK_CONTINUATION, BLOCK_CLOSE, or -1
+int MarkdownScanner.match_open_blocks(GRV_scan.ScanLexer lexer) {
+    bool is_partial = false;
+    while (matched < open_blocks.size()) {
+        if (matched == open_blocks.size() - 1 && (state & STATE_CLOSE_BLOCK) != 0) {
+            if (!is_partial) {
+                clear_state(STATE_CLOSE_BLOCK);
+            }
+            break;
+        }
+        if (!did_match(lexer, open_blocks[matched])) {
+            if ((state & STATE_WAS_SOFT_LINE_BREAK) != 0) {
+                clear_state(STATE_MATCHING);
+            }
+            break;
+        }
+        is_partial = true;
+        matched = matched + 1;
+    }
+    if (is_partial) {
+        if (is_all_matched()) {
+            clear_state(STATE_MATCHING);
+        }
+        return BLOCK_CONTINUATION;
+    }
+    if ((state & STATE_WAS_SOFT_LINE_BREAK) == 0) {
+        // (the original pops without looking; a line matched beyond an empty stack does not happen)
+        if (open_blocks.size() > 0) {
+            open_blocks.pop();
+        }
+        if (is_all_matched()) {
+            clear_state(STATE_MATCHING);
+        }
+        return BLOCK_CLOSE;
+    }
+    return -1;
+}
+
+int MarkdownScanner.parse_line_ending(GRV_scan.ScanLexer lexer, List<bool> valid) {
+    advance_line_break(lexer);
+    indentation = 0;
+    column = 0;
+    if ((state & STATE_CLOSE_BLOCK) == 0 && (valid[SOFT_LINE_ENDING] || valid[PIPE_TABLE_LINE_ENDING])) {
+        lexer.mark_end();
+        indentation = skip_blanks(lexer);
+        is_simulating = true;
+        int matched_before = matched;
+        matched = 0;
+        while (matched < open_blocks.size() && did_match(lexer, open_blocks[matched])) {
+            matched = matched + 1;
+        }
+        bool is_one_matched = matched > 0;
+        bool will_all_match = is_all_matched();
+        if (!lexer.is_at_end() && scan_token(lexer, interrupts) < 0) {
+            // nothing on the next line ends the paragraph: a soft line break
+            matched = 0;
+            indentation = 0;
+            column = 0;
+            clear_state(STATE_MATCHING);
+            if (is_one_matched) {
+                state = state | STATE_MATCHING;
+            }
+            if (valid[PIPE_TABLE_LINE_ENDING]) {
+                if (will_all_match) {
+                    return PIPE_TABLE_LINE_ENDING;
+                }
+            } else {
+                state = state | STATE_WAS_SOFT_LINE_BREAK;
+                return SOFT_LINE_ENDING;
+            }
+        } else {
+            matched = matched_before;
+        }
+        indentation = 0;
+        column = 0;
+    }
+    if (valid[LINE_ENDING]) {
+        matched = 0;
+        clear_state(STATE_MATCHING);
+        clear_state(STATE_WAS_SOFT_LINE_BREAK);
+        if (open_blocks.size() > 0) {
+            state = state | STATE_MATCHING;
+        }
+        return LINE_ENDING;
+    }
+    return -1;
+}
+
+pub int MarkdownScanner.scan(GRV_scan.ScanLexer lexer, List<bool> valid) {
+    is_simulating = false;
+    return scan_token(lexer, valid);
+}
+
+int MarkdownScanner.scan_token(GRV_scan.ScanLexer lexer, List<bool> valid) {
+    if (valid[TRIGGER_ERROR]) {
+        // a grammar rule found this reading invalid and asks for a token nothing accepts
+        return ERROR;
+    }
+    if (valid[CLOSE_BLOCK]) {
+        state = state | STATE_CLOSE_BLOCK;
+        return CLOSE_BLOCK;
+    }
+    if (lexer.is_at_end()) {
+        if (valid[TOKEN_EOF]) {
+            return TOKEN_EOF;
+        }
+        if (open_blocks.size() > 0) {
+            if (!is_simulating) {
+                open_blocks.pop();
+            }
+            return BLOCK_CLOSE;
+        }
+        return -1;
+    }
+    int token = -2;
+    if ((state & STATE_MATCHING) == 0) {
+        indentation = (indentation + skip_blanks(lexer)) & 255;
+        token = parse_block_start(lexer, valid);
+    } else {
+        token = match_open_blocks(lexer);
+        if (token < 0) {
+            token = -2;
+        }
+    }
+    if (token != -2) {
+        return token;
+    }
+    if ((valid[LINE_ENDING] || valid[SOFT_LINE_ENDING] || valid[PIPE_TABLE_LINE_ENDING]) && is_newline(lexer.lookahead())) {
+        return parse_line_ending(lexer, valid);
+    }
+    return -1;
+}
+
+pub bytes MarkdownScanner.save() {
+    bytes out = [state, matched & 255, indentation, column, fence_length];
+    for (int block in open_blocks) {
+        if (out.size() >= 1024) {
+            break;
+        }
+        out.push(block);
+    }
+    return out;
+}
+
+pub void MarkdownScanner.restore(bytes saved) {
+    open_blocks = [];
+    state = 0;
+    matched = 0;
+    indentation = 0;
+    column = 0;
+    fence_length = 0;
+    if (saved.size() >= 5) {
+        state = saved[0];
+        matched = saved[1];
+        indentation = saved[2];
+        column = saved[3];
+        fence_length = saved[4];
+        for (int index in 5 .. saved.size()) {
+            open_blocks.push(saved[index]);
+        }
+    }
+}
+
+bool is_blank(int code) {
+    return code == 32 || code == 9;
+}
+
+bool is_newline(int code) {
+    return code == 10 || code == 13;
+}
+
+// iswalpha, exact for ASCII; a character beyond it counts as a letter
+bool is_letter(int code) {
+    return (code >= 65 && code <= 90) || (code >= 97 && code <= 122) || code >= 128;
+}
+
+bool is_digit(int code) {
+    return code >= 48 && code <= 57;
+}

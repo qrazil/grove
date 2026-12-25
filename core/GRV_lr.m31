@@ -600,11 +600,10 @@ int Gen.compare_precedence(int left, int right) {
         return 0;
     }
     if (is_name(left) && is_name(right)) {
-        int list_left = lang.prec_list_of.get(left).or(-1);
-        int list_right = lang.prec_list_of.get(right).or(-2);
-        if (list_left == list_right) {
-            return lang.prec_position_of.get(right).or(0) - lang.prec_position_of.get(left).or(0);
-        }
+        return lang.prec_order.get(GRV_lang.pair_key(left, right)).or(0);
+    }
+    // a precedence that a rule only has by being listed compares with nothing but its list
+    if (lang.is_rule_precedence(left) || lang.is_rule_precedence(right)) {
         return 0;
     }
     // a name and a number do not compare, as in tree-sitter (SQL's `is_not`, a plain left, against `unary_not`)

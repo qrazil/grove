@@ -57,10 +57,12 @@ pub type Lang {
     /// the terminals an external scanner is told the validity of
     pub List<int> scan_terms = [];
     pub List<int> extra_nts = [];
-    pub Map<int, int> prec_list_of = {};
-    pub Map<int, int> prec_position_of = {};
+    /// pair_key(a, b) of two named precedences that stand in one of the `precedences` lists -> 1 if a comes first, else -1
+    pub Map<int, int> prec_order = {};
     /// symbol -> the named precedence of a rule that is itself listed in `precedences`
     pub Map<int, int> rule_prec = {};
+    // the named precedences that are the name of a rule, not one written with `prec`
+    Map<int, bool> rule_names = {};
     pub ErrorText error_text = ErrorText();
     Map<str, int> terminal_ids = {};
     Map<str, int> aux_ids = {};
@@ -72,6 +74,10 @@ pub type Lang {
     List<bool> is_inlined = [];
     pub bool is_failed = false;
     int aux_count = 0;
+}
+
+pub bool Lang.is_rule_precedence(int precedence) {
+    return rule_names.contains(precedence);
 }
 
 pub bool Lang.is_terminal(int symbol) {
@@ -626,20 +632,29 @@ pub Lang build(GRV_grammar.Grammar grammar) {
                     id = lang.precedence_ids.get(rule).or(0);
                 } else {
                     lang.precedence_ids.set(rule, id);
+                    lang.rule_names.set(id, true);
                 }
                 lang.rule_prec.set(symbol, id);
             }
         }
     }
-    for (str name in lang.precedence_ids.keys()) {
-        int id = lang.precedence_ids.get(name).or(0);
-        for (int list_index in 0 .. grammar.precedence_lists.size()) {
-            int cursor = grammar.precedence_lists[list_index].index_of(name).or(-1);
-            if (cursor >= 0 && !lang.prec_list_of.contains(id)) {
-                lang.prec_list_of.set(id, list_index);
-                lang.prec_position_of.set(id, cursor);
+    // the first list that has both names decides
+    for (List<str> entries in grammar.precedence_lists) {
+        for (int first in 0 .. entries.size()) {
+            for (int second in first + 1 .. entries.size()) {
+                int left = lang.precedence_ids.get(entries[first]).or(0);
+                int right = lang.precedence_ids.get(entries[second]).or(0);
+                if (left != 0 && right != 0 && left != right && !lang.prec_order.contains(pair_key(left, right))) {
+                    lang.prec_order.set(pair_key(left, right), 1);
+                    lang.prec_order.set(pair_key(right, left), -1);
+                }
             }
         }
     }
     return lang;
+}
+
+/// Two precedence ids as one key.
+pub int pair_key(int left, int right) {
+    return (-left - NAME_PRECEDENCE) * 1048576 - right - NAME_PRECEDENCE;
 }

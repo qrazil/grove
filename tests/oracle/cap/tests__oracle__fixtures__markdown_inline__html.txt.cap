@@ -1,0 +1,3 @@
+@@ markdown_inline tests/oracle/fixtures/markdown_inline/html.txt
+string.escape 0 56 1 0
+string.escape 1 33 2 0

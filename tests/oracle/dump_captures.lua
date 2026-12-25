@@ -43,6 +43,7 @@ vim.treesitter.query.add_directive("make-range!", function(match, _, _, pred, me
 end, { force = true })
 -- names the language of an injection; it does not change what is captured
 vim.treesitter.query.add_directive("set-lang-from-mimetype!", function() end, { force = true })
+vim.treesitter.query.add_directive("set-lang-from-info-string!", function() end, { force = true })
 
 for line in io.lines(manifest) do
   local lang, query_file, path = line:match("^([^\t]+)\t([^\t]+)\t(.+)$")

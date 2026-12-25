@@ -1,0 +1,8 @@
+@@ markdown tests/oracle/fixtures/markdown/code.md
+injection.content 0 0 0 12
+injection.content 3 0 6 0
+injection.content 9 0 11 0
+injection.content 17 2 17 6
+injection.content 20 2 23 2
+injection.content 25 2 25 7
+injection.content 28 2 29 2

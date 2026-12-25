@@ -17,6 +17,7 @@ case "$lang" in
     bash) pattern='*.sh' ;;
     m31) pattern='*.m31' ;;
     python) pattern='*.py' ;;
+    markdown | markdown_inline) pattern='*.md' ;;
     javascript) pattern='*.js' ;;
     typescript) pattern='*.ts' ;;
     yaml) pattern='*.y*ml' ;;
