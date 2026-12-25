@@ -503,8 +503,8 @@ pub Lexer make(GRV_lr.Table table) {
     return lexer;
 }
 
-// the code point at byte `at` and its length, packed as code_point * 8 + length
-int decode(str text, int cursor) {
+/// the code point at byte `cursor` and its length, packed as code_point * 8 + length
+pub int decode(str text, int cursor) {
     int lead = text.byte_at(cursor);
     if (lead < 128) {
         return lead * 8 + 1;

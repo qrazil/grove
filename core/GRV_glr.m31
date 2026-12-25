@@ -34,6 +34,8 @@ import timer;
 
 const int MAX_VERSIONS = 16;
 const int RECOVERY_DEPTH = 16;
+// how many empty tokens recovery skips at one position before it skips a character
+const int EMPTY_SKIPS = 100;
 
 type Stack {
     List<int> state = [];
@@ -113,6 +115,8 @@ pub type Parser {
     int dead_start = 0;
     int dead_stop = 0;
     int dead_examined = 0;
+    // the scanner's state after the token that got the parser stuck
+    int dead_scan = 0;
     int stuck_position = -1;
     int stuck_count = 0;
     bool is_reusing = false;
@@ -374,6 +378,10 @@ void Parser.note_dead(int head, int position, int term, int start, int stop, int
         dead_start = start;
         dead_stop = stop;
         dead_examined = examined;
+        dead_scan = stack.scan[head];
+        if (lexer.has_external_token) {
+            dead_scan = tree.scan_id(lexer.save_scanner());
+        }
     }
     if (start > furthest) {
         furthest = start;
@@ -625,10 +633,10 @@ void Parser.try_reuse() {
     next_position[0] = position;
 }
 
-// wrap `children` in an ERROR node (an extra) and push it on `under`
-int Parser.push_error(int under, List<int> children, int under_state) {
+// wrap `children` in an ERROR node (an extra) and push it on `under`, the scanner being in state `scan_index` after it
+int Parser.push_error(int under, List<int> children, int under_state, int scan_index) {
     int node = tree.add_node(table.lang.error_symbol, -1, children, GRV_tree.FLAG_EXTRA + GRV_tree.FLAG_ERROR, 0);
-    int entry = stack.push(under_state, under, node, true, stack.scan[under], 1);
+    int entry = stack.push(under_state, under, node, true, scan_index, 1);
     stack.dirty[entry] = 1;
     return entry;
 }
@@ -638,7 +646,10 @@ void Parser.recover() {
     int head = dead_head;
     int position = dead_position;
     GRV_lang.Lang lang = table.lang;
-    if (dead_term == 0) {
+    /* An external token can be empty (Python's dedent): skipping it only moves the scanner's state on, and when
+     * that does not change either, or this has gone on for long, the same token would come again for ever. */
+    bool is_looping = dead_stop <= position && dead_term != 0 && (dead_scan == stack.scan[head] || (stuck_position == dead_start && stuck_count >= EMPTY_SKIPS));
+    if (dead_term == 0 || (is_looping && position >= text.size())) {
         // end of input: everything on the stack is one ERROR
         List<int> everything = [];
         int current = head;
@@ -666,7 +677,7 @@ void Parser.recover() {
         while (current >= 0 && stack.node[current] >= 0 && depth < RECOVERY_DEPTH) {
             if (stack.extra[current] == 0 && has_action(stack.state[current], dead_term)) {
                 above.reverse();
-                int top = push_error(current, above, stack.state[current]);
+                int top = push_error(current, above, stack.state[current], stack.scan[head]);
                 next_head.push(top);
                 next_position.push(position);
                 next_dyn.push(0);
@@ -677,17 +688,25 @@ void Parser.recover() {
             depth = depth + 1;
         }
     }
-    // skip the token: it becomes part of an ERROR
+    // skip the token (a character if the token leads nowhere): it becomes part of an ERROR
+    if (is_looping) {
+        dead_start = position;
+        dead_stop = position + GRV_lexer.decode(text, position) % 8;
+        dead_scan = stack.scan[head];
+        if (dead_examined < dead_stop) {
+            dead_examined = dead_stop;
+        }
+    }
     int skipped = tree.add_token(0, dead_start - position, dead_stop - dead_start, dead_examined - dead_stop, 0);
     tree.scan_in[skipped] = stack.scan[head];
-    tree.scan_out[skipped] = stack.scan[head];
+    tree.scan_out[skipped] = dead_scan;
     int top = head;
     if (stack.extra[head] == 1 && tree.has_flag(stack.node[head], GRV_tree.FLAG_ERROR) && tree.production[stack.node[head]] == -1 && tree.node_symbol[stack.node[head]] == lang.error_symbol) {
         List<int> grown = tree.children(stack.node[head]);
         grown.push(skipped);
-        top = push_error(stack.parent[head], grown, stack.state[stack.parent[head]]);
+        top = push_error(stack.parent[head], grown, stack.state[stack.parent[head]], dead_scan);
     } else {
-        top = push_error(head, [skipped], stack.state[head]);
+        top = push_error(head, [skipped], stack.state[head], dead_scan);
     }
     next_head.push(top);
     next_position.push(dead_stop);
