@@ -34,7 +34,7 @@ const int WORD_BITS = 62;
 /// the precedence of a shift that no step before the dot gives
 const int LOWEST_PRECEDENCE = -500000000;
 const int STATE_GROWTH = 16;
-const int STATE_CAP = 60000;
+const int STATE_CAP = 40000;
 
 pub type Table {
     pub GRV_lang.Lang lang;
@@ -307,12 +307,8 @@ void Gen.add_danger(int state, int prod, int term) {
     did_set_bit(found, cursor + 1, term);
 }
 
-/* Which terminals of which lookaheads matter, on the LALR automaton. In a state that reduces, those on which
- * the reduction removes another action (`resolve`), and those an external scanner is told about. From there
- * back along the automaton: an item passes its lookahead to the item one step on, and, when what follows a
- * non-terminal can be empty, to the productions of that non-terminal. A terminal that is not in danger may
- * be added to a lookahead without changing any action but turning an error into a reduction or a fork, and
- * then the token is refused after it: so states that differ only there can be one. */
+/* Which terminals of which lookaheads matter, on the LALR automaton: in a state that reduces, those on which
+ * the reduction removes another action (`resolve`), and those an external scanner is told about. */
 void Gen.find_danger() {
     for (int state in 0 .. kernel.size()) {
         List<int> none = [];
@@ -325,6 +321,13 @@ void Gen.find_danger() {
     is_measuring = true;
     build_actions();
     is_measuring = false;
+}
+
+/* Bring the danger found back along the automaton: an item passes its lookahead to the item one step on,
+ * and, when what follows a non-terminal can be empty, to the productions of that non-terminal. A terminal
+ * that is not in danger may be added to a lookahead without changing any action but turning an error into a
+ * reduction or a fork, and then the token is refused after it: so states that differ only there can be one. */
+void Gen.spread_danger() {
     List<bool> can_tail_vanish = [];
     for (int prod in 0 .. lang.prod_lhs.size()) {
         first_after(prod, 1);
@@ -571,6 +574,10 @@ int Gen.compare_precedence(int left, int right) {
         if (list_left == list_right) {
             return lang.prec_position_of.get(right).or(0) - lang.prec_position_of.get(left).or(0);
         }
+        return 0;
+    }
+    // a name and a number do not compare, as in tree-sitter (SQL's `is_not`, a plain left, against `unary_not`)
+    if ((is_name(left) && right != LOWEST_PRECEDENCE) || (is_name(right) && left != LOWEST_PRECEDENCE)) {
         return 0;
     }
     if (is_name(left)) {
@@ -1119,11 +1126,29 @@ pub void merge_compatible(Table table, List<str> cores) {
     }
 }
 
+// the automaton that keeps apart the states of the LALR automaton `lalr` whose lookaheads differ in `danger`
+Gen split_states(Gen lalr, Table table, List<List<int>> danger) {
+    Gen gen = new_gen(lalr.lang, table, lalr.width);
+    gen.compute_first();
+    gen.danger = danger;
+    for (int state in 0 .. lalr.kernel.size()) {
+        gen.mask_of.set(lalr.core_of[state], state);
+    }
+    gen.state_limit = lalr.kernel.size() * STATE_GROWTH;
+    if (gen.state_limit > STATE_CAP) {
+        gen.state_limit = STATE_CAP;
+    }
+    gen.build_lr1();
+    return gen;
+}
+
 /** Build the parse tables of `lang`. `is_failed` / `error_text` say if it could not.
  *
- * Two passes. The first merges states of equal core (LALR). `find_danger` then works out, for every item,
- * the terminals whose presence in its lookahead changes an action somewhere. The second pass keeps apart
- * states whose lookaheads differ on those terminals and merges the rest. */
+ * Two passes. The first merges states of equal core (LALR). `find_danger` and `spread_danger` then work out,
+ * for every item, the terminals whose presence in its lookahead changes an action, there or further on. The
+ * second pass keeps apart states whose lookaheads differ on those terminals and merges the rest. When that
+ * makes too many states (sql: 81 800), only the states that reduce are split, by the danger found in them
+ * (`is_lalr`: exact but for a lookahead that was merged further back). */
 pub Table build(GRV_lang.Lang lang) {
     Table table = Table(lang);
     int width = (lang.term_count + WORD_BITS - 1) / WORD_BITS;
@@ -1139,36 +1164,21 @@ pub Table build(GRV_lang.Lang lang) {
     gen.compute_first();
     gen.build_lr1();
     gen.find_danger();
+    List<List<int>> nearby = [];
+    for (List<int> bits in gen.danger) {
+        nearby.push(bits.slice(0, bits.size()));
+    }
+    gen.spread_danger();
     table = Table(lang);
     table.width = width;
-    bool is_any = false;
-    for (List<int> bits in gen.danger) {
-        for (int word in bits) {
-            if (word != 0) {
-                is_any = true;
-            }
-        }
+    Gen lalr = gen;
+    gen = split_states(lalr, table, lalr.danger);
+    if (gen.is_overflowing) {
+        table.is_lalr = true;
+        gen = split_states(lalr, table, nearby);
     }
-    if (is_any) {
-        Gen lalr = gen;
-        gen = new_gen(lang, table, width);
-        gen.compute_first();
-        gen.danger = lalr.danger;
-        for (int state in 0 .. lalr.kernel.size()) {
-            gen.mask_of.set(lalr.core_of[state], state);
-        }
-        gen.state_limit = lalr.kernel.size() * STATE_GROWTH;
-        if (gen.state_limit > STATE_CAP) {
-            gen.state_limit = STATE_CAP;
-        }
-        gen.build_lr1();
-        if (gen.is_overflowing) {
-            // too many states to be worth it: keep the LALR automaton (its conflicts may resolve wrongly in rare contexts)
-            gen = lalr;
-            gen.table = table;
-            table.is_lalr = true;
-        }
-    } else {
+    if (gen.is_overflowing) {
+        gen = lalr;
         gen.table = table;
     }
     gen.build_actions();
