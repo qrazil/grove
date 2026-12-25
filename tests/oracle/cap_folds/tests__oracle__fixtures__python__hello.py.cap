@@ -1,0 +1,20 @@
+@@ python tests/oracle/fixtures/python/hello.py
+fold 0 0 0 14
+fold 1 0 1 23
+fold 1 0 1 23
+fold 3 0 5 37
+fold 3 9 3 36
+fold 4 4 4 20
+fold 5 11 5 29
+fold 5 12 5 21
+fold 8 0 16 32
+fold 8 13 8 21
+fold 11 4 12 24
+fold 11 16 11 28
+fold 15 4 16 32
+fold 15 13 15 19
+fold 16 30 16 32
+fold 19 0 20 29
+fold 19 15 19 25
+fold 20 9 20 29
+fold 20 15 20 28

@@ -1,0 +1,16 @@
+@@ typescript tests/oracle/fixtures/typescript/types.ts
+fold 0 0 0 65
+fold 1 0 1 48
+fold 2 0 2 92
+fold 3 0 3 56
+fold 4 0 4 57
+fold 5 0 5 40
+fold 6 0 8 36
+fold 9 0 9 48
+fold 10 0 10 33
+fold 10 23 10 32
+fold 11 0 13 1
+fold 14 0 14 58
+fold 15 14 15 22
+fold 18 39 18 47
+fold 19 11 19 29

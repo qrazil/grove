@@ -29,3 +29,11 @@ refused): in the C files whole patterns were taken out or one entry removed:
 - `injections/c.scm`: four patterns naming `string_content`.
 
 The Lua and json files are unchanged.
+
+## python, javascript, typescript, tsx
+
+The files `python.scm`, `javascript.scm`, `typescript.scm`, `tsx.scm` here and in the kind directories come from the same
+two repositories at the same commits. Change: the files a query inherits (`; inherits: ecma,jsx`) are put in front of
+it, each once, by `tests/oracle/vendor_queries.py`; a comment line before each part names its source. The patterns are
+unchanged. The injections name these languages: python regex, printf, comment; the others jsdoc, comment, html, graphql, glimmer,
+styled, regex, css, angular, and whatever a tagged template is called (`sql` among them).

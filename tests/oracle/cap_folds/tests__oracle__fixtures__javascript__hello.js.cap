@@ -1,0 +1,12 @@
+@@ javascript tests/oracle/fixtures/javascript/hello.js
+fold 3 18 3 29
+fold 6 0 14 1
+fold 6 57 6 59
+fold 7 30 7 46
+fold 9 2 12 3
+fold 10 4 10 31
+fold 11 4 11 39
+fold 16 0 18 1
+fold 16 37 16 40
+fold 17 13 17 51
+fold 17 36 17 42

@@ -43,7 +43,7 @@
                 left: (integer	162-163)
                 right: (integer	166-167)))))
         (except_clause	172-245
-          (as_pattern	179-203
+          value: (as_pattern	179-203
             (identifier	179-196)
             alias: (as_pattern_target	200-203
               (identifier	200-203)))
@@ -58,7 +58,7 @@
                     (string_end	234-235))))
               cause: (identifier	242-245))))
         (except_clause	250-292
-          (tuple	257-278
+          value: (tuple	257-278
             (identifier	258-267)
             (identifier	269-277))
           (block	288-292

@@ -20,6 +20,7 @@ case "$lang" in
     python) pattern='*.py' ;;
     javascript) pattern='*.js' ;;
     typescript) pattern='*.ts' ;;
+    tsx) pattern='*.tsx' ;;
     *) echo "unknown language $lang" >&2; exit 2 ;;
 esac
 work=$(mktemp -d)

@@ -1,0 +1,14 @@
+@@ python tests/oracle/fixtures/python/strings.py
+fold 0 4 0 12
+fold 0 13 0 21
+fold 0 22 0 30
+fold 0 31 0 39
+fold 0 40 0 46
+fold 1 4 1 44
+fold 2 4 3 18
+fold 4 4 5 9
+fold 6 4 6 34
+fold 7 4 7 13
+fold 7 14 7 21
+fold 8 4 8 15
+fold 8 7 8 13

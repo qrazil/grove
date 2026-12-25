@@ -1,0 +1,9 @@
+@@ typescript tests/oracle/fixtures/typescript/hello.ts
+fold 0 0 0 39
+fold 1 0 1 42
+fold 3 7 8 1
+fold 10 7 17 1
+fold 11 35 11 70
+fold 12 31 12 33
+fold 13 2 15 3
+fold 14 14 14 30
