@@ -1,0 +1,9 @@
+@@ tsx tests/oracle/fixtures/tsx/generic.tsx
+fold 0 17 0 43
+fold 1 43 1 49
+fold 2 0 8 1
+fold 3 17 3 29
+fold 4 2 7 3
+fold 6 11 6 32
+fold 9 19 9 79
+fold 9 64 9 73

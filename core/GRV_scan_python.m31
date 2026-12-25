@@ -1,10 +1,11 @@
-/* Python's external scanner (tree-sitter-python, scanner.c, 528 lines), rewritten.
+/* Python's external scanner (tree-sitter-python, src/scanner.c, commit
+ * 710796b8b877a970297106e5bbc8e2afa47f86ec, MIT, tests/data/python/LICENSE), rewritten.
  *
  * What a regular lexer cannot do for Python: the offside rule (NEWLINE, INDENT, DEDENT from the
  * indentation of the next line, a stack of indent widths), and strings whose content ends at the right
  * quote for a stack of nested delimiters (f-strings contain strings). The state is the stack of indent
  * widths, the stack of delimiter flags and whether the scanner is inside an f-string; it is saved as
- * the original `serialize` does (so a width above 255 is kept modulo 256, as there).
+ * the original `serialize` does (two bytes per width).
  *
  * Token indices, the order of the grammar's `externals`: 0 newline, 1 indent, 2 dedent, 3 string start,
  * 4 string content, 5 escape interpolation, 6 string end, 7 comment (never produced here), 8 `]`,
@@ -291,6 +292,7 @@ pub bytes PythonScanner.save() {
             break;
         }
         out.push(indents[index] & 255);
+        out.push((indents[index] >> 8) & 255);
     }
     return out;
 }
@@ -309,9 +311,9 @@ pub void PythonScanner.restore(bytes state) {
         delimiters.push(state[at_byte]);
         at_byte = at_byte + 1;
     }
-    while (at_byte < state.size()) {
-        indents.push(state[at_byte]);
-        at_byte = at_byte + 1;
+    while (at_byte + 1 < state.size()) {
+        indents.push(state[at_byte] + state[at_byte + 1] * 256);
+        at_byte = at_byte + 2;
     }
 }
 

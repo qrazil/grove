@@ -20,6 +20,7 @@ case "$lang" in
     markdown | markdown_inline) pattern='*.md' ;;
     javascript) pattern='*.js' ;;
     typescript) pattern='*.ts' ;;
+    tsx) pattern='*.tsx' ;;
     yaml) pattern='*.y*ml' ;;
     ini) pattern='*.ini' ;;
     diff) pattern='*.patch' ;;

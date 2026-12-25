@@ -1451,16 +1451,17 @@ pattern number, without duplicates. Supported syntax:
 - node patterns `(type ...)`, anonymous tokens `"text"`, wildcards `(_)` (named) and `_` (any), `(ERROR)`;
 - fields `field: pattern` and negated fields `!field`;
 - captures `@name` (several per node), alternations `[ ... ]`, groups of siblings `( (a) (b) )` (a plain
-  group is spliced into the parent's children; a quantified or captured group of several nodes is not
-  supported), quantifiers `? * +`, anchors `.` (first child, last child, immediate sibling; anonymous
-  nodes are skipped);
+  group is spliced into the parent's children; a quantified group of several nodes is not
+  supported; a capture on a plain group is on its first sibling, and on the next too while that one is optional),
+  quantifiers `? * +`, anchors `.` (first child, last child, immediate sibling; anonymous nodes are skipped,
+  except right after a child matched by `_`);
 - predicates `#eq?` `#not-eq?` `#any-eq?` `#match?` `#not-match?` `#lua-match?` `#not-lua-match?`
   `#any-of?` `#not-any-of?` `#has-ancestor?` `#has-parent?` and their `not-` forms (against a capture or a
   string, as the arguments say); an unknown predicate is true;
 - directives `#set!` (kept per pattern in `Query.properties`) and `#offset!` (the four deltas are
   reported on each `Found`; the caller applies them as nvim does).
 
-Not supported: quantified or captured multi-node groups, `#is?`/`#is-not?`, `(MISSING ...)` (not tested), supertype
+Not supported: quantified multi-node groups, `#is?`/`#is-not?`, `(MISSING ...)` (not tested), supertype
 subtyping (`(expression/identifier)`), predicates written with a different arity than nvim's, and
 `; inherits` / `; extends` (the caller concatenates files).
 
@@ -1567,6 +1568,19 @@ grove keeps 3 `expression | shift`. A no-precedence versus integer-0 ordering (n
 the Rust enum) was tried and removed: it fixed the arrow classes by accident and broke the reduce/reduce
 cases. TypeScript, Kotlin and the other LALR-fallback grammars still show their old extra classes; they
 are compared against LALR tables, which have spurious forks of their own.
+
+**Superseded.** The rules inferred here and in section 16.2 point 4 (a listed rule's named precedence, a name above every integer, a
+shift taking the precedence of the step after the dot) are replaced by tree-sitter's own procedure
+(`Gen.resolve`, `Gen.compare_precedence`):
+
+- the precedence of an item is that of the step *before* its dot; an item with the dot at the start has none;
+- each side of a comparison is a precedence *and* the rules it comes from. Two numbers compare as numbers.
+  Otherwise the first `precedences` list that has an entry for each side, a name or a rule, decides; a
+  name and a number that no list relates are equal;
+- a shift can come from several kernel items. It wins if some of them are above the reduction and none below,
+  loses in the opposite case; if all are equal, the associativity of the reductions decides, if they agree;
+- when productions are flattened, the last step of a `PREC` that is followed by something has the precedence around
+  the `PREC`, and inlining a rule gives the reference's precedence to the last step only.
 
 ### 19.3 The narrower conflict mask: tried, not kept
 

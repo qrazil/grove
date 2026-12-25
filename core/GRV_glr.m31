@@ -36,6 +36,8 @@ import timer;
 const int MAX_STATES = 6;
 const int MAX_VERSIONS = 64;
 const int RECOVERY_DEPTH = 16;
+// how many empty tokens recovery skips at one position before it skips a character
+const int EMPTY_SKIPS = 100;
 
 type Stack {
     List<int> state = [];
@@ -137,6 +139,8 @@ pub type Parser {
     int dead_start = 0;
     int dead_stop = 0;
     int dead_examined = 0;
+    // the scanner's state after the token that got the parser stuck
+    int dead_scan = 0;
     int stuck_position = -1;
     int stuck_count = 0;
     bool is_reusing = false;
@@ -298,8 +302,9 @@ bool Parser.can_merge(int first, int second) {
  * text that reduce to the same symbol in the same stack shape (tree-sitter compares them in
  * ts_parser__reduce through select_children). */
 /* Which of two merged versions to keep. The versions share the bottom of their stacks; the entries just
- * above the shared part hold the alternative readings, and those are what the choice is about. */
-bool Parser.should_replace_head(int current, int current_dyn, int candidate, int candidate_dyn) {
+ * above the shared part hold the alternative readings, and those are what the choice is about. With `is_kept` the
+ * versions were apart until now and trees that look alike are not compared: see is_alike. */
+bool Parser.should_replace_head(int current, int current_dyn, int candidate, int candidate_dyn, bool is_kept) {
     int low_current = current;
     int low_candidate = candidate;
     int walk_current = current;
@@ -310,7 +315,19 @@ bool Parser.should_replace_head(int current, int current_dyn, int candidate, int
         walk_current = stack.parent[walk_current];
         walk_candidate = stack.parent[walk_candidate];
     }
+    if (is_kept && is_alike(stack.node[low_current], stack.node[low_candidate])) {
+        return candidate_dyn > current_dyn;
+    }
     return should_replace(stack.node[low_current], current_dyn, stack.node[low_candidate], candidate_dyn);
+}
+
+/* What tree-sitter's stack__subtree_is_equivalent asks of two trees for the same text: when versions that went
+ * separate ways meet again with such trees, the first version keeps its own, however the insides differ. */
+bool Parser.is_alike(int left, int right) {
+    if (error_mark_of(left) + error_mark_of(right) > 0) {
+        return false;
+    }
+    return tree.node_symbol[left] == tree.node_symbol[right] && tree.size[left] == tree.size[right] && tree.padding[left] == tree.padding[right] && tree.kid_count[left] == tree.kid_count[right];
 }
 
 int Parser.find_twin(int top, int position, int index) {
@@ -382,7 +399,7 @@ bool Parser.is_same_top(int first, int second) {
 void Parser.queue_next(int head, int position, int dyn) {
     for (int index in 0 .. next_head.size()) {
         if (can_merge(next_head[index], head) && next_position[index] == position) {
-            if (should_replace_head(next_head[index], next_dyn[index], head, dyn)) {
+            if (should_replace_head(next_head[index], next_dyn[index], head, dyn, true)) {
                 next_head[index] = head;
                 next_dyn[index] = dyn;
             }
@@ -456,6 +473,10 @@ void Parser.note_dead(int head, int position, int term, int start, int stop, int
         dead_start = start;
         dead_stop = stop;
         dead_examined = examined;
+        dead_scan = stack.scan[head];
+        if (lexer.has_external_token) {
+            dead_scan = tree.scan_id(lexer.save_scanner());
+        }
     }
     if (start > furthest) {
         furthest = start;
@@ -530,7 +551,7 @@ void Parser.process(int index) {
         }
         return;
     }
-    // the last reduction goes on as this version, with its token; a shift ends it, and other reductions read their own
+    // the last reduction goes on as this version, with its token and before the others; a shift ends it, and other reductions read their own
     int keeper = -1;
     for (int action_index in found .. actions_end) {
         int kind = table.entries[action_index] % GRV_lr.ACTION_SPAN % 4;
@@ -567,11 +588,16 @@ void Parser.process(int index) {
                 work_token[twin] = next_token;
             }
             if (twin < 0) {
-                work_head.push(top);
-                work_position.push(position);
-                work_dyn.push(reduced_dyn);
-                work_token.push(next_token);
-            } else if (should_replace_head(work_head[twin], work_dyn[twin], top, reduced_dyn)) {
+                // the results of the other reductions are new versions, after the rest
+                int place = work_head.size();
+                if (action_index == keeper) {
+                    place = index + 1;
+                }
+                work_head.insert(place, top);
+                work_position.insert(place, position);
+                work_dyn.insert(place, reduced_dyn);
+                work_token.insert(place, next_token);
+            } else if (should_replace_head(work_head[twin], work_dyn[twin], top, reduced_dyn, true)) {
                 work_head[twin] = top;
                 work_dyn[twin] = reduced_dyn;
             }
@@ -761,10 +787,10 @@ void Parser.try_reuse() {
     next_position[0] = position;
 }
 
-// wrap `children` in an ERROR node (an extra) and push it on `under`
-int Parser.push_error(int under, List<int> children, int under_state) {
+// wrap `children` in an ERROR node (an extra) and push it on `under`, the scanner being in state `scan_index` after it
+int Parser.push_error(int under, List<int> children, int under_state, int scan_index) {
     int node = tree.add_node(table.lang.error_symbol, -1, children, GRV_tree.FLAG_EXTRA + GRV_tree.FLAG_ERROR, 0);
-    int entry = stack.push(under_state, under, node, true, stack.scan[under], 1);
+    int entry = stack.push(under_state, under, node, true, scan_index, 1);
     stack.dirty[entry] = 1;
     return entry;
 }
@@ -774,7 +800,10 @@ void Parser.recover() {
     int head = dead_head;
     int position = dead_position;
     GRV_lang.Lang lang = table.lang;
-    if (dead_term == 0) {
+    /* An external token can be empty (Python's dedent): skipping it only moves the scanner's state on, and when
+     * that does not change either, or this has gone on for long, the same token would come again for ever. */
+    bool is_looping = dead_stop <= position && dead_term != 0 && (dead_scan == stack.scan[head] || (stuck_position == dead_start && stuck_count >= EMPTY_SKIPS));
+    if (dead_term == 0 || (is_looping && position >= text.size())) {
         // end of input: everything on the stack is one ERROR
         List<int> everything = [];
         int current = head;
@@ -802,7 +831,7 @@ void Parser.recover() {
         while (current >= 0 && stack.node[current] >= 0 && depth < RECOVERY_DEPTH) {
             if (stack.extra[current] == 0 && has_action(stack.state[current], dead_term)) {
                 above.reverse();
-                int top = push_error(current, above, stack.state[current]);
+                int top = push_error(current, above, stack.state[current], stack.scan[head]);
                 next_head.push(top);
                 next_position.push(position);
                 next_dyn.push(0);
@@ -813,17 +842,25 @@ void Parser.recover() {
             depth = depth + 1;
         }
     }
-    // skip the token: it becomes part of an ERROR
+    // skip the token (a character if the token leads nowhere): it becomes part of an ERROR
+    if (is_looping) {
+        dead_start = position;
+        dead_stop = position + GRV_lexer.decode(text, position) % 8;
+        dead_scan = stack.scan[head];
+        if (dead_examined < dead_stop) {
+            dead_examined = dead_stop;
+        }
+    }
     int skipped = tree.add_token(0, dead_start - position, dead_stop - dead_start, dead_examined - dead_stop, 0);
     tree.scan_in[skipped] = stack.scan[head];
-    tree.scan_out[skipped] = stack.scan[head];
+    tree.scan_out[skipped] = dead_scan;
     int top = head;
     if (stack.extra[head] == 1 && tree.has_flag(stack.node[head], GRV_tree.FLAG_ERROR) && tree.production[stack.node[head]] == -1 && tree.node_symbol[stack.node[head]] == lang.error_symbol) {
         List<int> grown = tree.children(stack.node[head]);
         grown.push(skipped);
-        top = push_error(stack.parent[head], grown, stack.state[stack.parent[head]]);
+        top = push_error(stack.parent[head], grown, stack.state[stack.parent[head]], dead_scan);
     } else {
-        top = push_error(head, [skipped], stack.state[head]);
+        top = push_error(head, [skipped], stack.state[head], dead_scan);
     }
     next_head.push(top);
     next_position.push(dead_stop);

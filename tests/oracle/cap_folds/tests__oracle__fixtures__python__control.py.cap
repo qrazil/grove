@@ -1,0 +1,20 @@
+@@ python tests/oracle/fixtures/python/control.py
+fold 0 0 8 12
+fold 0 14 0 18
+fold 1 4 6 12
+fold 8 9 8 12
+fold 10 0 18 13
+fold 11 4 18 13
+fold 14 24 14 31
+fold 14 25 14 30
+fold 15 11 15 32
+fold 20 0 21 30
+fold 20 9 20 14
+fold 20 10 20 13
+fold 20 25 20 30
+fold 20 26 20 29
+fold 21 17 21 19
+fold 21 28 21 30
+fold 23 0 31 12
+fold 24 9 24 12
+fold 28 10 28 13

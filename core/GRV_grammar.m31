@@ -47,6 +47,8 @@ pub type Grammar {
     pub List<int> inline_rules = [];
     pub List<int> supertypes = [];
     pub List<List<str>> precedence_lists = [];
+    /// per entry of precedence_lists: is it the name of a rule (a SYMBOL) and not a named precedence
+    pub List<List<bool>> precedence_rules = [];
     pub str word = "";
 }
 
@@ -262,9 +264,11 @@ pub Result<Grammar, str> load(str text) {
                 int one = doc.first[lists];
                 while (one >= 0) {
                     List<str> names = [];
+                    List<bool> are_rules = [];
                     int entry_node = doc.first[one];
                     while (entry_node >= 0) {
                         int text_node = doc.member(entry_node, "value");
+                        are_rules.push(text_node < 0);
                         if (text_node < 0) {
                             text_node = doc.member(entry_node, "name");
                         }
@@ -274,6 +278,7 @@ pub Result<Grammar, str> load(str text) {
                         entry_node = doc.next[entry_node];
                     }
                     grammar.precedence_lists.push(names);
+                    grammar.precedence_rules.push(are_rules);
                     one = doc.next[one];
                 }
             }

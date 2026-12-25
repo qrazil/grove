@@ -1,0 +1,10 @@
+@@ javascript tests/oracle/fixtures/javascript/jsx.js
+fold 0 13 10 1
+fold 1 2 9 7
+fold 2 14 6 6
+fold 2 15 6 5
+fold 3 6 5 11
+fold 3 33 3 51
+fold 3 45 3 51
+fold 8 4 8 26
+fold 8 12 8 23
