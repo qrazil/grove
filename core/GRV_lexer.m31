@@ -105,6 +105,11 @@ bool Lexer.is_better(int left, int right) {
     if (is_left_string != is_right_string) {
         return is_left_string;
     }
+    // as tree-sitter's implicit precedence: `token.immediate('#')` before a plain '#' (bash: `${#name}`)
+    bool is_left_immediate = lang.has_flag(left, GRV_lang.F_IMMEDIATE);
+    if (is_left_immediate != lang.has_flag(right, GRV_lang.F_IMMEDIATE)) {
+        return is_left_immediate;
+    }
     return left < right;
 }
 
@@ -399,7 +404,6 @@ pub void Lexer.scan(str text, int from, int valid) {
     int best = -1;
     int best_end = from;
     int cursor = from;
-    bool is_started = false;
     int examined = from;
     while (cursor < size) {
         int unit = decode(text, cursor);
@@ -408,10 +412,9 @@ pub void Lexer.scan(str text, int from, int valid) {
         if (next < 0) {
             break;
         }
-        if (!is_started && is_skip_step(state, unit / 8)) {
+        if (best < 0 && is_skip_step(state, unit / 8)) {
+            // also after characters that could have begun a token: the backslash of a line continuation
             token_from = cursor + unit % 8;
-        } else {
-            is_started = true;
         }
         cursor = cursor + unit % 8;
         state = next;
