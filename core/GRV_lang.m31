@@ -592,6 +592,9 @@ pub Lang build(GRV_grammar.Grammar grammar) {
             }
         } else if (grammar.kind[extra] == GRV_grammar.SYMBOL && grammar.arg[extra] >= 0) {
             symbol = lang.rule_symbol[grammar.arg[extra]];
+        } else if (grammar.kind[extra] == GRV_grammar.SYMBOL) {
+            // an external token (YAML's comment)
+            symbol = lang.external_base - grammar.arg[extra] - 1;
         }
         if (symbol < 0) {
             lang.fail("an extra that is neither a token nor a rule");
