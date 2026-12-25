@@ -8,7 +8,8 @@
  *   .                  anchors: first child, last child, immediate sibling (anonymous nodes are skipped)
  *   @name              captures, any number after a pattern
  *   (#eq? @a "x")  (#eq? @a @b)  (#not-eq? ..)  (#any-eq? ..)  (#match? @a "re")  (#lua-match? @a "pat")
- *   (#any-of? @a "x" "y")  (#has-ancestor? @a type ...)  (#has-parent? @a type ...)  and their `not-` forms
+ *   (#any-of? @a "x" "y")  (#contains? @a "x")
+ *   (#has-ancestor? @a type ...)  (#has-parent? @a type ...)  and their `not-` forms
  *   (#set! key value)  (#offset! @a rows cols rows cols)     directives
  *   (ERROR)            the nodes where the parser recovered
  *
@@ -947,6 +948,19 @@ bool Run.is_predicate_true(int predicate, List<Cap> binding) {
             }
             if (!is_any && !is_hit) {
                 is_true = false;
+            }
+        }
+    } else if (base == "contains?" && arguments.size() >= 2) {
+        is_true = !is_any;
+        for (str one in texts) {
+            for (int index in 1 .. arguments.size()) {
+                bool is_inside = one.contains(arguments[index]);
+                if (is_any && is_inside) {
+                    is_true = true;
+                }
+                if (!is_any && !is_inside) {
+                    is_true = false;
+                }
             }
         }
     } else if (base == "any-of?" && arguments.size() >= 2) {
