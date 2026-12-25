@@ -1,0 +1,4 @@
+@@ toml tests/oracle/fixtures/toml/tables.toml
+fold 0 0 5 0
+fold 5 0 7 31
+fold 7 7 7 31

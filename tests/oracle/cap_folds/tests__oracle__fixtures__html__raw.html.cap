@@ -1,0 +1,9 @@
+@@ html tests/oracle/fixtures/html/raw.html
+fold 0 0 8 10
+fold 1 2 1 19
+fold 2 2 4 11
+fold 5 2 5 48
+fold 6 2 6 19
+fold 7 2 7 6
+fold 7 6 7 11
+fold 9 0 9 14

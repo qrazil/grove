@@ -1,0 +1,25 @@
+# server configuration
+title = "example"
+"quoted key" = 'literal \ text'
+owner.name = "ops"
+
+[server]
+host = "127.0.0.1" # loopback
+port = 8080
+ratio = 0.75
+enabled = true
+
+[server.limits]
+memory = 512
+timeout = 1_000
+
+[[route]]
+path = "/"
+methods = ["GET", "HEAD"]
+
+[[route]]
+path = "/items"
+methods = [
+  "GET",
+  "POST", # create
+]

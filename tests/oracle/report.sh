@@ -26,6 +26,12 @@ case "$lang" in
     diff) pattern='*.patch' ;;
     make) pattern='Makefile' ;;
     dockerfile) pattern='Dockerfile*' ;;
+    toml) pattern='*.toml' ;;
+    css) pattern='*.css' ;;
+    html) pattern='*.html' ;;
+    xml) pattern='*.xml' ;;
+    rust) pattern='*.rs' ;;
+    sql) pattern='*.sql' ;;
     *) echo "unknown language $lang" >&2; exit 2 ;;
 esac
 work=$(mktemp -d)

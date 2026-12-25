@@ -45,3 +45,8 @@ and `textobjects/yaml.scm` is the file of nvim-treesitter-textobjects, at the co
 From the same two repositories and commits as above, unchanged except that `make.scm` has one pattern added
 at its end, for the `)` of `$(shell ...)` (the reason is there). Neither repository has an indents file for
 them; dockerfile has no folds file, and only dockerfile has a textobjects file.
+## toml, css, html, xml, rust, sql
+
+From the same two repositories and commits as above, unchanged. `html.scm`, `indents/html.scm` and
+`injections/html.scm` are the `html_tags` file followed by the `html` file, which inherits it. xml and sql
+have no textobjects file.

@@ -1,0 +1,7 @@
+@@ rust tests/oracle/fixtures/rust/comments.rs
+fold 2 0 2 9
+fold 2 7 2 9
+fold 7 0 13 1
+fold 7 7 13 1
+fold 11 4 11 14
+fold 15 0 15 9

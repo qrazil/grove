@@ -1,0 +1,41 @@
+/* The XML external scanner, driven directly: element names, character data, CDATA and processing instructions. */
+
+import core.GRV_scan;
+import core.GRV_scan_xml;
+import tests.GRV_check;
+
+GRV_check.Check check = GRV_check.Check();
+
+List<bool> valid_of(List<int> wanted) {
+    List<bool> flags = [];
+    for (int index in 0 .. 11) {
+        flags.push(wanted.contains(index));
+    }
+    return flags;
+}
+
+// scan from the start of `text`: [token index, token start, token end]
+List<int> run(GRV_scan.Scanner scanner, str text, List<int> wanted) {
+    GRV_scan.ScanLexer lexer = GRV_scan.ScanLexer(text);
+    int index = scanner.scan(lexer, valid_of(wanted));
+    return [index, lexer.token_start, lexer.token_end()];
+}
+
+GRV_scan.Scanner scanner = GRV_scan_xml.XmlScanner();
+check.eq_int("a start tag name", run(scanner, "a:b x='1'>", [7])[0], 7);
+check.eq_int("another inside it", run(scanner, "c/>", [7])[0], 7);
+bytes saved = scanner.save();
+check.eq_int("an end tag must close the innermost element", run(scanner, "a:b>", [8])[0], -1);
+check.eq_int("/> closes it", run(scanner, "/>", [10])[0], 10);
+check.eq_int("then the outer one can end", run(scanner, "a:b>", [8])[0], 8);
+check.eq_int("nothing is open now", scanner.save().size(), 0);
+scanner.restore(saved);
+check.eq_int("a restored scanner knows what is open", run(scanner, "c>", [8])[0], 8);
+check.eq_int("character data ends at a tag", run(scanner, "a ] b<c>", [3])[2], 5);
+check.eq_int("CDATA ends at ]]>", run(scanner, "a]] ]>b]]>", [4])[2], 7);
+check.eq_int("xml is not a target", run(scanner, "xml version", [0])[0], -1);
+check.eq_int("xml-model is its own token", run(scanner, "xml-model ", [0, 5])[0], -1);
+check.eq_int("another target", run(scanner, "xslt a", [0])[2], 4);
+check.eq_int("content of an instruction", run(scanner, "a b?>\n", [1])[2], 3);
+check.eq_int("a comment", run(scanner, "<!-- a - b -->x", [2])[2], 14);
+check.finish();

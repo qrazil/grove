@@ -1,0 +1,12 @@
+@@ rust tests/oracle/fixtures/rust/macros.rs
+fold 0 0 5 1
+fold 7 0 13 1
+fold 7 16 13 1
+fold 8 4 8 23
+fold 8 12 8 22
+fold 9 4 9 33
+fold 10 4 10 34
+fold 10 13 10 33
+fold 11 4 11 41
+fold 11 16 11 40
+fold 12 4 12 39

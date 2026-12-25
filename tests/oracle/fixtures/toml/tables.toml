@@ -1,0 +1,8 @@
+[package]
+name = "demo"
+point = { x = 1, y = 2.5, tag = { deep = true } }
+empty = {}
+
+[dependencies]
+parser.version = "1.2"
+last = [ { a = 1 }, { a = 2 } ]

@@ -1,0 +1,48 @@
+/* The Rust external scanner, driven directly: raw strings, floats and nested block comments. */
+
+import core.GRV_scan;
+import core.GRV_scan_rust;
+import tests.GRV_check;
+
+GRV_check.Check check = GRV_check.Check();
+
+List<bool> valid_of(List<int> wanted) {
+    List<bool> flags = [];
+    for (int index in 0 .. 10) {
+        flags.push(wanted.contains(index));
+    }
+    return flags;
+}
+
+// scan from the start of `text`: [token index, token start, token end]
+List<int> run(GRV_scan.Scanner scanner, str text, List<int> wanted) {
+    GRV_scan.ScanLexer lexer = GRV_scan.ScanLexer(text);
+    int index = scanner.scan(lexer, valid_of(wanted));
+    return [index, lexer.token_start, lexer.token_end()];
+}
+
+GRV_scan.Scanner scanner = GRV_scan_rust.RustScanner();
+List<int> got = run(scanner, " br##\"x", [1, 4]);
+check.eq_int("a raw string starts", got[0], 1);
+check.eq_int("after its hashes and quote", got[2], 6);
+bytes saved = scanner.save();
+check.eq_int("the state is the number of hashes", saved[0], 2);
+check.eq_int("the content passes a quote with fewer", run(scanner, "a\"# b\"## c", [2])[2], 5);
+scanner.restore([]);
+check.eq_int("without hashes any quote ends it", run(scanner, "a\"# b\"## c", [2])[2], 1);
+scanner.restore(saved);
+check.eq_int("the end takes the hashes", run(scanner, "\"## c", [3])[2], 3);
+check.eq_int("r alone is not a raw string", run(scanner, "result", [1])[0], -1);
+check.eq_int("1.5", run(scanner, "1.5+", [4])[2], 3);
+check.eq_int("1. is a float", run(scanner, "1.;", [4])[2], 2);
+check.eq_int("1..2 is not", run(scanner, "1..2", [4])[0], -1);
+check.eq_int("1.max is not", run(scanner, "1.max()", [4])[0], -1);
+check.eq_int("nor is 12", run(scanner, "12;", [4])[0], -1);
+check.eq_int("an exponent and a suffix", run(scanner, "2_0e-3f64;", [4])[2], 9);
+check.eq_int("comments nest", run(scanner, " a /* b */ c */ d", [7])[2], 13);
+check.eq_int("one star is an outer doc marker", run(scanner, "* a */", [5, 6, 7])[0], 5);
+check.eq_int("two are not", run(scanner, "** a */", [5, 6, 7])[0], 7);
+check.eq_int("nor is an empty comment", run(scanner, "*/", [5, 6, 7])[0], -1);
+check.eq_int("! is an inner doc marker", run(scanner, "! a */", [5, 6, 7])[0], 6);
+check.eq_int("a doc line keeps its newline", run(scanner, " a\nb", [8])[2], 3);
+check.finish();

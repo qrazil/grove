@@ -1,0 +1,4 @@
+@@ toml tests/oracle/fixtures/toml/config.toml
+injection.content 0 0 0 22
+injection.content 6 19 6 29
+injection.content 23 10 23 18

@@ -17,7 +17,7 @@ local function read(path)
   return text
 end
 
--- the two custom handlers nvim-treesitter(-textobjects) add and the queries use
+-- the custom handlers nvim-treesitter(-textobjects) add and the queries use
 local function first_node(match, id)
   local node = match[id]
   if type(node) == "table" then node = node[#node] end
@@ -39,6 +39,8 @@ vim.treesitter.query.add_directive("make-range!", function(match, _, _, pred, me
   metadata.made = metadata.made or {}
   metadata.made[#metadata.made + 1] = { pred[2], sr, sc, er, ec }
 end, { force = true })
+-- names the language of an injection; it does not change what is captured
+vim.treesitter.query.add_directive("set-lang-from-mimetype!", function() end, { force = true })
 
 for line in io.lines(manifest) do
   local lang, query_file, path = line:match("^([^\t]+)\t([^\t]+)\t(.+)$")

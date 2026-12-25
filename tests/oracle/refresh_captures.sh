@@ -7,7 +7,7 @@
 #
 #   GROVE_PARSER_DIR=/dir/with/json.so,c.so,lua.so NVIM_TS=/path/to/nvim-treesitter bash tests/oracle/refresh_captures.sh [MANIFEST]
 #
-# The parsers must be built from the same revision as tests/data/LANG/grammar.json (see refresh.sh).
+# MANIFEST (default tests/oracle/fixtures.tsv) limits it to some files. The parsers must be built from the same revision as tests/data/LANG/grammar.json (see refresh.sh).
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 manifest=${1:-tests/oracle/fixtures.tsv}

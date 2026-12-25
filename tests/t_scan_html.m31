@@ -1,0 +1,50 @@
+/* The HTML external scanner, driven directly: the stack of open elements and what it decides. */
+
+import core.GRV_scan;
+import core.GRV_scan_html;
+import tests.GRV_check;
+
+GRV_check.Check check = GRV_check.Check();
+
+List<bool> valid_of(List<int> wanted) {
+    List<bool> flags = [];
+    for (int index in 0 .. 9) {
+        flags.push(wanted.contains(index));
+    }
+    return flags;
+}
+
+// scan from the start of `text`: [token index, token start, token end]
+List<int> run(GRV_scan.Scanner scanner, str text, List<int> wanted) {
+    GRV_scan.ScanLexer lexer = GRV_scan.ScanLexer(text);
+    int index = scanner.scan(lexer, valid_of(wanted));
+    return [index, lexer.token_start, lexer.token_end()];
+}
+
+GRV_scan.Scanner scanner = GRV_scan_html.HtmlScanner();
+check.eq_int("a start tag name", run(scanner, "ul>", [0])[0], 0);
+check.eq_int("li opens in ul", run(scanner, "li>", [0])[0], 0);
+List<int> got = run(scanner, " <li>", [0, 6]);
+check.eq_int("a second li ends the first", got[0], 6);
+check.eq_int("with a token of no width", got[2], 1);
+bytes saved = scanner.save();
+check.ok("the state is the open elements", saved == "UL".to_bytes());
+check.eq_int("the end tag of the innermost element", run(scanner, "ul>", [3])[0], 3);
+check.eq_int("nothing is open now", scanner.save().size(), 0);
+check.eq_int("an end tag that closes nothing", run(scanner, "ul>", [3])[0], 4);
+scanner.restore(saved);
+check.eq_int("a restored scanner knows what is open", run(scanner, "UL>", [3])[0], 3);
+run(scanner, "br>", [0]);
+check.eq_int("a void element ends at once", run(scanner, "<b>", [6])[0], 6);
+run(scanner, "div>", [0]);
+run(scanner, "x-a>", [0]);
+check.eq_int("the end tag of an outer element ends the inner one", run(scanner, "</div>", [6])[0], 6);
+check.eq_int("and is then its own", run(scanner, "</div>", [6])[0], -1);
+check.eq_int("a script start tag", run(scanner, "script>", [0])[0], 1);
+got = run(scanner, "a </b> c</SCRIPT>", [7]);
+check.eq_int("raw text", got[0], 7);
+check.eq_int("runs to the end tag, in any case", got[2], 8);
+got = run(scanner, "<!-- a -- b -->x", [8]);
+check.eq_int("a comment", got[0], 8);
+check.eq_int("ends at -->", got[2], 15);
+check.finish();
