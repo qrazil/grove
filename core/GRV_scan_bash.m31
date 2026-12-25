@@ -1,0 +1,973 @@
+/* Bash's external scanner (tree-sitter-bash, src/scanner.c, 1 217 lines, commit
+ * 0c46d792d54c536be5ff7eb18eb95c70fccdb232, MIT), rewritten function by function.
+ *
+ * What a regular lexer cannot do for a shell: heredocs (the body starts on a later line and ends at a word
+ * chosen by the script), the invisible token that glues `a"b"$c` into one word, a `NAME` that is only a
+ * variable name because `=` follows, `-f` as a test operator, and the regexes and globs of `[[ ]]`, `case`
+ * and `${...}`. The state is the paren depth of an unfinished extglob and a stack of open heredocs.
+ *
+ * The original jumps between its last four parts with `goto`; here they are methods called from
+ * `run_tail`, and FALL_THROUGH is "this part does not apply, go on with the next one". Two flags the original
+ * saves but never uses (`ext_was_in_double_quote`, `ext_saw_outside_quote`) are left out. The error recovery
+ * token is never valid in grove, so it is not asked about.
+ *
+ * Token indices are the order of the grammar's `externals`, below. */
+
+import core.GRV_scan;
+
+pub const int HEREDOC_START = 0;
+pub const int SIMPLE_HEREDOC_BODY = 1;
+pub const int HEREDOC_BODY_BEGINNING = 2;
+pub const int HEREDOC_CONTENT = 3;
+pub const int HEREDOC_END = 4;
+pub const int FILE_DESCRIPTOR = 5;
+pub const int EMPTY_VALUE = 6;
+pub const int CONCAT = 7;
+pub const int VARIABLE_NAME = 8;
+pub const int TEST_OPERATOR = 9;
+pub const int REGEX = 10;
+pub const int REGEX_NO_SLASH = 11;
+pub const int REGEX_NO_SPACE = 12;
+pub const int EXPANSION_WORD = 13;
+pub const int EXTGLOB_PATTERN = 14;
+pub const int BARE_DOLLAR = 15;
+pub const int BRACE_START = 16;
+pub const int IMMEDIATE_DOUBLE_HASH = 17;
+pub const int EXPANSION_SIGN_HASH = 18;
+pub const int EXPANSION_SIGN_BANG = 19;
+pub const int EXPANSION_SIGN_EQUAL = 20;
+pub const int CLOSING_BRACE = 21;
+pub const int CLOSING_BRACKET = 22;
+pub const int HEREDOC_ARROW = 23;
+pub const int HEREDOC_ARROW_DASH = 24;
+pub const int NEWLINE = 25;
+pub const int OPENING_PAREN = 26;
+pub const int TOKEN_COUNT = 29;
+const int NO_TOKEN = -1;
+const int FALL_THROUGH = -2;
+const int PART_REGEX = 0;
+const int PART_EXTGLOB = 1;
+const int PART_EXPANSION = 2;
+const int PART_BRACE = 3;
+const int MAX_STATE = 1024;
+
+type Heredoc {
+    // quoted delimiter: `$` in the body is plain text
+    bool is_raw = false;
+    // a part of the body has been produced
+    bool is_started = false;
+    // `<<-`
+    bool can_indent = false;
+    // code points of the unquoted delimiter; empty while it is not known
+    List<int> delimiter = [];
+}
+
+pub type BashScanner {
+    int glob_paren_depth = 0;
+    List<Heredoc> heredocs = [];
+}
+
+pub bytes BashScanner.save() {
+    bytes out = [glob_paren_depth, heredocs.size() % 256];
+    for (Heredoc heredoc in heredocs) {
+        out.push(flag_byte(heredoc.is_raw));
+        out.push(flag_byte(heredoc.is_started));
+        out.push(flag_byte(heredoc.can_indent));
+        bytes word = str.from_chars(heredoc.delimiter).to_bytes();
+        out.push(word.size() / 256 % 256);
+        out.push(word.size() % 256);
+        out.extend(word);
+    }
+    if (out.size() > MAX_STATE) {
+        bytes nothing = [];
+        return nothing;
+    }
+    return out;
+}
+
+pub void BashScanner.restore(bytes state) {
+    glob_paren_depth = 0;
+    heredocs = [];
+    if (state.size() == 0) {
+        return;
+    }
+    glob_paren_depth = state[0];
+    int cursor = 2;
+    for (int index in 0 .. state[1]) {
+        Heredoc heredoc = Heredoc();
+        heredoc.is_raw = state[cursor] == 1;
+        heredoc.is_started = state[cursor + 1] == 1;
+        heredoc.can_indent = state[cursor + 2] == 1;
+        int size = state[cursor + 3] * 256 + state[cursor + 4];
+        cursor = cursor + 5;
+        for (int code in state.substr(cursor, cursor + size).utf8().or("").chars()) {
+            heredoc.delimiter.push(code);
+        }
+        cursor = cursor + size;
+        heredocs.push(heredoc);
+    }
+}
+
+pub int BashScanner.scan(GRV_scan.ScanLexer lexer, List<bool> valid) {
+    if (valid[CONCAT]) {
+        int glued = scan_concat(lexer, valid);
+        if (glued != FALL_THROUGH) {
+            return glued;
+        }
+    }
+    if (valid[IMMEDIATE_DOUBLE_HASH] && lexer.lookahead() == '#') {
+        // two # with no } after
+        lexer.mark_end();
+        lexer.advance(false);
+        if (lexer.lookahead() == '#') {
+            lexer.advance(false);
+            if (lexer.lookahead() != '}') {
+                lexer.mark_end();
+                return IMMEDIATE_DOUBLE_HASH;
+            }
+        }
+    }
+    if (valid[EXPANSION_SIGN_HASH] && is_expansion_sign(lexer.lookahead())) {
+        return scan_expansion_sign(lexer);
+    }
+    if (valid[EMPTY_VALUE]) {
+        int next = lexer.lookahead();
+        if (is_space(next) || lexer.is_at_end() || next == ';' || next == '&') {
+            return EMPTY_VALUE;
+        }
+    }
+    if (heredocs.size() > 0) {
+        Heredoc heredoc = heredocs[heredocs.size() - 1];
+        if ((valid[HEREDOC_BODY_BEGINNING] || valid[SIMPLE_HEREDOC_BODY]) && !heredoc.is_started) {
+            return scan_heredoc_content(lexer, HEREDOC_BODY_BEGINNING, SIMPLE_HEREDOC_BODY);
+        }
+        if (valid[HEREDOC_END] && is_heredoc_end(heredoc, lexer)) {
+            heredocs.pop();
+            return HEREDOC_END;
+        }
+        if (valid[HEREDOC_CONTENT] && heredoc.is_started) {
+            return scan_heredoc_content(lexer, HEREDOC_CONTENT, HEREDOC_END);
+        }
+        if (valid[HEREDOC_START]) {
+            return scan_heredoc_start(heredoc, lexer);
+        }
+    }
+    if (valid[TEST_OPERATOR] && !valid[EXPANSION_WORD]) {
+        int tested = scan_test_operator(lexer, valid);
+        if (tested != FALL_THROUGH) {
+            return tested;
+        }
+    }
+    if ((valid[VARIABLE_NAME] || valid[FILE_DESCRIPTOR] || valid[HEREDOC_ARROW]) && !valid[REGEX_NO_SLASH]) {
+        return scan_name(lexer, valid);
+    }
+    if (valid[BARE_DOLLAR] && is_bare_dollar(lexer)) {
+        return BARE_DOLLAR;
+    }
+    return run_tail(lexer, valid, PART_REGEX);
+}
+
+// the last four parts of the original `scan`, from one of them on
+int BashScanner.run_tail(GRV_scan.ScanLexer lexer, List<bool> valid, int first_part) {
+    if (first_part <= PART_REGEX && (valid[REGEX] || valid[REGEX_NO_SLASH] || valid[REGEX_NO_SPACE])) {
+        int matched = scan_regex(lexer, valid);
+        if (matched != FALL_THROUGH) {
+            return matched;
+        }
+    }
+    if (first_part <= PART_EXTGLOB && valid[EXTGLOB_PATTERN]) {
+        return scan_extglob(lexer);
+    }
+    if (first_part <= PART_EXPANSION && valid[EXPANSION_WORD]) {
+        return scan_expansion_word(lexer);
+    }
+    if (valid[BRACE_START]) {
+        return scan_brace_start(lexer);
+    }
+    return NO_TOKEN;
+}
+
+int BashScanner.scan_heredoc_content(GRV_scan.ScanLexer lexer, int middle_type, int end_type) {
+    Heredoc heredoc = heredocs[heredocs.size() - 1];
+    bool did_advance = false;
+    while (true) {
+        int code = lexer.lookahead();
+        if (code == 0) {
+            if (lexer.is_at_end() && did_advance) {
+                heredoc.is_raw = false;
+                heredoc.is_started = false;
+                heredoc.can_indent = false;
+                heredoc.delimiter = [];
+                return end_type;
+            }
+            return NO_TOKEN;
+        } else if (code == '\\') {
+            did_advance = true;
+            lexer.advance(false);
+            lexer.advance(false);
+        } else if (code == '$') {
+            if (heredoc.is_raw) {
+                did_advance = true;
+                lexer.advance(false);
+            } else if (did_advance) {
+                lexer.mark_end();
+                heredoc.is_started = true;
+                lexer.advance(false);
+                int next = lexer.lookahead();
+                if (is_alpha(next) || next == '{' || next == '(') {
+                    return middle_type;
+                }
+            } else if (middle_type == HEREDOC_BODY_BEGINNING && is_at_line_start(lexer)) {
+                heredoc.is_started = true;
+                return middle_type;
+            } else {
+                return NO_TOKEN;
+            }
+        } else if (code == '\n') {
+            lexer.advance(!did_advance);
+            did_advance = true;
+            if (heredoc.can_indent) {
+                while (is_space(lexer.lookahead())) {
+                    lexer.advance(false);
+                }
+            }
+            int result = end_type;
+            if (heredoc.is_started) {
+                result = middle_type;
+            }
+            lexer.mark_end();
+            if (is_heredoc_end(heredoc, lexer)) {
+                return result;
+            }
+        } else {
+            if (is_at_line_start(lexer)) {
+                while (is_space(lexer.lookahead())) {
+                    lexer.advance(!did_advance);
+                }
+                if (end_type == SIMPLE_HEREDOC_BODY) {
+                    lexer.mark_end();
+                    if (is_heredoc_end(heredoc, lexer)) {
+                        return end_type;
+                    }
+                } else if (is_heredoc_end(heredoc, lexer)) {
+                    return middle_type;
+                }
+            }
+            did_advance = true;
+            lexer.advance(false);
+        }
+    }
+}
+
+// a file descriptor, a heredoc arrow or a variable name, and what else can stand in their place
+int BashScanner.scan_name(GRV_scan.ScanLexer lexer, List<bool> valid) {
+    while (true) {
+        int code = lexer.lookahead();
+        if ((code == ' ' || code == '\t' || code == '\r' || (code == '\n' && !valid[NEWLINE])) && !valid[EXPANSION_WORD]) {
+            lexer.advance(true);
+        } else if (code == '\\') {
+            lexer.advance(true);
+            if (lexer.is_at_end()) {
+                lexer.mark_end();
+                return VARIABLE_NAME;
+            }
+            if (lexer.lookahead() == '\r') {
+                lexer.advance(true);
+            }
+            if (lexer.lookahead() == '\n') {
+                lexer.advance(true);
+            } else if (lexer.lookahead() == '\\' && valid[EXPANSION_WORD]) {
+                return run_tail(lexer, valid, PART_EXPANSION);
+            } else {
+                return NO_TOKEN;
+            }
+        } else {
+            break;
+        }
+    }
+    int first = lexer.lookahead();
+    if (!valid[EXPANSION_WORD] && (first == '*' || first == '@' || first == '?' || first == '-' || first == '0' || first == '_')) {
+        lexer.mark_end();
+        lexer.advance(false);
+        int next = lexer.lookahead();
+        if (next == '=' || next == '[' || next == ':' || next == '-' || next == '%' || next == '#' || next == '/') {
+            return NO_TOKEN;
+        }
+        if (valid[EXTGLOB_PATTERN] && is_space(next)) {
+            lexer.mark_end();
+            return EXTGLOB_PATTERN;
+        }
+    }
+    if (valid[HEREDOC_ARROW] && lexer.lookahead() == '<') {
+        return scan_heredoc_arrow(lexer);
+    }
+    int start = lexer.lookahead();
+    if (!is_digit(start) && !is_alpha(start) && start != '_') {
+        if (start == '{') {
+            return run_tail(lexer, valid, PART_BRACE);
+        }
+        if (valid[EXPANSION_WORD]) {
+            return run_tail(lexer, valid, PART_EXPANSION);
+        }
+        if (valid[EXTGLOB_PATTERN]) {
+            return run_tail(lexer, valid, PART_EXTGLOB);
+        }
+        return NO_TOKEN;
+    }
+    bool is_number = true;
+    while (is_digit(lexer.lookahead()) || is_alpha(lexer.lookahead()) || lexer.lookahead() == '_') {
+        if (!is_digit(lexer.lookahead())) {
+            is_number = false;
+        }
+        lexer.advance(false);
+    }
+    int after = lexer.lookahead();
+    if (is_number && valid[FILE_DESCRIPTOR] && (after == '>' || after == '<')) {
+        return FILE_DESCRIPTOR;
+    }
+    if (!valid[VARIABLE_NAME] || after == '/') {
+        return NO_TOKEN;
+    }
+    if (after == '+') {
+        lexer.mark_end();
+        lexer.advance(false);
+        if (lexer.lookahead() == '=' || lexer.lookahead() == ':' || valid[CLOSING_BRACE]) {
+            return VARIABLE_NAME;
+        }
+        return NO_TOKEN;
+    }
+    bool is_colon_name = after == ':' && !valid[CLOSING_BRACE] && !valid[OPENING_PAREN];
+    if (after == '=' || after == '[' || is_colon_name || after == '%' || (after == '#' && !is_number) || after == '@' || (after == '-' && valid[CLOSING_BRACE])) {
+        lexer.mark_end();
+        return VARIABLE_NAME;
+    }
+    if (after == '?') {
+        lexer.mark_end();
+        lexer.advance(false);
+        if (is_alpha(lexer.lookahead())) {
+            return VARIABLE_NAME;
+        }
+    }
+    return NO_TOKEN;
+}
+
+// `<<` or `<<-`: a new heredoc whose delimiter comes next
+int BashScanner.scan_heredoc_arrow(GRV_scan.ScanLexer lexer) {
+    lexer.advance(false);
+    if (lexer.lookahead() != '<') {
+        return NO_TOKEN;
+    }
+    lexer.advance(false);
+    if (lexer.lookahead() == '<' || lexer.lookahead() == '=') {
+        return NO_TOKEN;
+    }
+    Heredoc heredoc = Heredoc();
+    heredocs.push(heredoc);
+    if (lexer.lookahead() == '-') {
+        lexer.advance(false);
+        heredoc.can_indent = true;
+        return HEREDOC_ARROW_DASH;
+    }
+    return HEREDOC_ARROW;
+}
+
+int BashScanner.scan_test_operator(GRV_scan.ScanLexer lexer, List<bool> valid) {
+    while (is_space(lexer.lookahead()) && lexer.lookahead() != '\n') {
+        lexer.advance(true);
+    }
+    if (lexer.lookahead() == '\\') {
+        if (valid[EXTGLOB_PATTERN]) {
+            return run_tail(lexer, valid, PART_EXTGLOB);
+        }
+        if (valid[REGEX_NO_SPACE]) {
+            return run_tail(lexer, valid, PART_REGEX);
+        }
+        lexer.advance(true);
+        if (lexer.is_at_end()) {
+            return NO_TOKEN;
+        }
+        if (lexer.lookahead() == '\r') {
+            lexer.advance(true);
+            if (lexer.lookahead() == '\n') {
+                lexer.advance(true);
+            }
+        } else if (lexer.lookahead() == '\n') {
+            lexer.advance(true);
+        } else {
+            return NO_TOKEN;
+        }
+        skip_spaces(lexer);
+    }
+    if (lexer.lookahead() == '\n' && !valid[NEWLINE]) {
+        skip_spaces(lexer);
+    }
+    if (lexer.lookahead() == '-') {
+        lexer.advance(false);
+        bool has_letters = false;
+        while (is_alpha(lexer.lookahead())) {
+            has_letters = true;
+            lexer.advance(false);
+        }
+        if (is_space(lexer.lookahead()) && has_letters) {
+            lexer.mark_end();
+            lexer.advance(false);
+            if (lexer.lookahead() == '}' && valid[CLOSING_BRACE]) {
+                return NO_TOKEN;
+            }
+            return TEST_OPERATOR;
+        }
+        if (is_space(lexer.lookahead()) && valid[EXTGLOB_PATTERN]) {
+            return EXTGLOB_PATTERN;
+        }
+    }
+    if (valid[BARE_DOLLAR] && is_bare_dollar(lexer)) {
+        return BARE_DOLLAR;
+    }
+    return FALL_THROUGH;
+}
+
+int BashScanner.scan_extglob(GRV_scan.ScanLexer lexer) {
+    skip_spaces(lexer);
+    int first = lexer.lookahead();
+    if (first != '?' && first != '*' && first != '+' && first != '@' && first != '!' && first != '-' && first != ')' && first != '\\' && first != '.' && first != '[' && !is_alpha(first)) {
+        glob_paren_depth = 0;
+        return NO_TOKEN;
+    }
+    if (first == '\\') {
+        lexer.advance(false);
+        int escaped = lexer.lookahead();
+        if ((is_space(escaped) || escaped == '"') && escaped != '\r' && escaped != '\n') {
+            lexer.advance(false);
+        } else {
+            return NO_TOKEN;
+        }
+    }
+    if (lexer.lookahead() == ')' && glob_paren_depth == 0) {
+        lexer.mark_end();
+        lexer.advance(false);
+        if (is_space(lexer.lookahead())) {
+            return NO_TOKEN;
+        }
+    }
+    lexer.mark_end();
+    bool was_non_alpha = !is_alpha(lexer.lookahead());
+    if (lexer.lookahead() == 'e') {
+        // `esac` is not a pattern
+        lexer.mark_end();
+        lexer.advance(false);
+        str rest = "sac";
+        int matched = 0;
+        while (matched < 3 && lexer.lookahead() == rest.byte_at(matched)) {
+            lexer.advance(false);
+            matched = matched + 1;
+        }
+        if (matched == 3 && is_space(lexer.lookahead())) {
+            return NO_TOKEN;
+        }
+    } else if (lexer.lookahead() != '[') {
+        lexer.advance(false);
+    }
+    // -\w is just a word, find something else special
+    if (lexer.lookahead() == '-') {
+        lexer.mark_end();
+        lexer.advance(false);
+        while (is_alnum(lexer.lookahead())) {
+            lexer.advance(false);
+        }
+        if (lexer.lookahead() == ')' || lexer.lookahead() == '\\' || lexer.lookahead() == '.') {
+            return NO_TOKEN;
+        }
+        lexer.mark_end();
+    }
+    // case item -) or *)
+    if (lexer.lookahead() == ')' && glob_paren_depth == 0) {
+        lexer.mark_end();
+        lexer.advance(false);
+        if (is_space(lexer.lookahead())) {
+            return token_if(was_non_alpha, EXTGLOB_PATTERN);
+        }
+    }
+    if (is_space(lexer.lookahead())) {
+        lexer.mark_end();
+        glob_paren_depth = 0;
+        return EXTGLOB_PATTERN;
+    }
+    if (lexer.lookahead() == '$') {
+        lexer.mark_end();
+        lexer.advance(false);
+        if (lexer.lookahead() == '{' || lexer.lookahead() == '(') {
+            return EXTGLOB_PATTERN;
+        }
+    }
+    int next = lexer.lookahead();
+    if (next == '|') {
+        lexer.mark_end();
+        lexer.advance(false);
+        return EXTGLOB_PATTERN;
+    }
+    if (!is_alnum(next) && next != '(' && next != '"' && next != '[' && next != '?' && next != '/' && next != '\\' && next != '_' && next != '*') {
+        return NO_TOKEN;
+    }
+    return scan_extglob_rest(lexer, was_non_alpha);
+}
+
+int BashScanner.scan_extglob_rest(GRV_scan.ScanLexer lexer, bool was_non_alpha) {
+    bool has_special = was_non_alpha;
+    int paren_depth = glob_paren_depth;
+    int bracket_depth = 0;
+    int brace_depth = 0;
+    while (true) {
+        int code = lexer.lookahead();
+        bool is_done = false;
+        if (code == 0) {
+            return NO_TOKEN;
+        } else if (code == '(') {
+            paren_depth = paren_depth + 1;
+        } else if (code == '[') {
+            bracket_depth = bracket_depth + 1;
+        } else if (code == '{') {
+            brace_depth = brace_depth + 1;
+        } else if (code == ')') {
+            is_done = paren_depth == 0;
+            paren_depth = paren_depth - 1;
+        } else if (code == ']') {
+            is_done = bracket_depth == 0;
+            bracket_depth = bracket_depth - 1;
+        } else if (code == '}') {
+            is_done = brace_depth == 0;
+            brace_depth = brace_depth - 1;
+        }
+        if (code == '|') {
+            lexer.mark_end();
+            lexer.advance(false);
+            if (paren_depth == 0 && bracket_depth == 0 && brace_depth == 0) {
+                return EXTGLOB_PATTERN;
+            }
+        }
+        if (is_done) {
+            glob_paren_depth = 0;
+            return token_if(has_special, EXTGLOB_PATTERN);
+        }
+        bool was_space = is_space(lexer.lookahead());
+        if (lexer.lookahead() == '$') {
+            lexer.mark_end();
+            has_special = true;
+            lexer.advance(false);
+            if (lexer.lookahead() == '(' || lexer.lookahead() == '{') {
+                glob_paren_depth = paren_depth % 256;
+                return EXTGLOB_PATTERN;
+            }
+        }
+        if (was_space || lexer.lookahead() == '"') {
+            lexer.mark_end();
+            glob_paren_depth = 0;
+            return token_if(has_special, EXTGLOB_PATTERN);
+        }
+        if (lexer.lookahead() == '\\') {
+            lexer.advance(false);
+            if (is_space(lexer.lookahead()) || lexer.lookahead() == '"') {
+                lexer.advance(false);
+            }
+        } else {
+            if (!is_alpha(lexer.lookahead()) && lexer.lookahead() != '.') {
+                has_special = true;
+            }
+            lexer.advance(false);
+        }
+        lexer.mark_end();
+    }
+}
+
+// the invisible token between two parts of one word
+int scan_concat(GRV_scan.ScanLexer lexer, List<bool> valid) {
+    int code = lexer.lookahead();
+    bool is_word_end = code == 0 || is_space(code) || code == '>' || code == '<' || code == ')' || code == '(' || code == ';' || code == '&' || code == '|' || (code == '}' && valid[CLOSING_BRACE]) || (code == ']' && valid[CLOSING_BRACKET]);
+    if (!is_word_end) {
+        if (code == '`') {
+            // for a`b`: only if white space follows the second backtick
+            lexer.mark_end();
+            lexer.advance(false);
+            while (lexer.lookahead() != '`' && !lexer.is_at_end()) {
+                lexer.advance(false);
+            }
+            if (lexer.is_at_end()) {
+                return NO_TOKEN;
+            }
+            lexer.advance(false);
+            return token_if(is_space(lexer.lookahead()) || lexer.is_at_end(), CONCAT);
+        }
+        if (code != '\\') {
+            return CONCAT;
+        }
+        // strings with expansions that contain escaped quotes or backslashes
+        lexer.mark_end();
+        lexer.advance(false);
+        if (lexer.lookahead() == '"' || lexer.lookahead() == '\'' || lexer.lookahead() == '\\') {
+            return CONCAT;
+        }
+        if (lexer.is_at_end()) {
+            return NO_TOKEN;
+        }
+    }
+    if (is_space(lexer.lookahead()) && valid[CLOSING_BRACE] && !valid[EXPANSION_WORD]) {
+        return CONCAT;
+    }
+    return FALL_THROUGH;
+}
+
+// `#`, `!` or `=` right before the `}` of an expansion
+int scan_expansion_sign(GRV_scan.ScanLexer lexer) {
+    int result = EXPANSION_SIGN_EQUAL;
+    if (lexer.lookahead() == '#') {
+        result = EXPANSION_SIGN_HASH;
+    } else if (lexer.lookahead() == '!') {
+        result = EXPANSION_SIGN_BANG;
+    }
+    lexer.advance(false);
+    lexer.mark_end();
+    while (is_expansion_sign(lexer.lookahead())) {
+        lexer.advance(false);
+    }
+    skip_spaces(lexer);
+    return token_if(lexer.lookahead() == '}', result);
+}
+
+int scan_heredoc_start(Heredoc heredoc, GRV_scan.ScanLexer lexer) {
+    skip_spaces(lexer);
+    int first = lexer.lookahead();
+    heredoc.is_raw = first == '\'' || first == '"' || first == '\\';
+    if (did_scan_word(lexer, heredoc.delimiter)) {
+        return HEREDOC_START;
+    }
+    return NO_TOKEN;
+}
+
+// a word in the sense of POSIX, unquoted (approximately, as the original)
+bool did_scan_word(GRV_scan.ScanLexer lexer, List<int> word) {
+    int quote = 0;
+    if (lexer.lookahead() == '\'' || lexer.lookahead() == '"') {
+        quote = lexer.lookahead();
+        lexer.advance(false);
+    }
+    bool is_empty = true;
+    while (lexer.lookahead() != 0) {
+        int code = lexer.lookahead();
+        if (quote != 0 && (code == quote || code == '\r' || code == '\n')) {
+            break;
+        }
+        if (quote == 0 && is_space(code)) {
+            break;
+        }
+        if (code == '\\') {
+            lexer.advance(false);
+            if (lexer.lookahead() == 0) {
+                return false;
+            }
+        }
+        is_empty = false;
+        word.push(lexer.lookahead());
+        lexer.advance(false);
+    }
+    if (quote != 0 && lexer.lookahead() == quote) {
+        lexer.advance(false);
+    }
+    return !is_empty;
+}
+
+// do the next characters spell the delimiter? (the rest of the line is not looked at, as in the original)
+bool is_heredoc_end(Heredoc heredoc, GRV_scan.ScanLexer lexer) {
+    int matched = 0;
+    int size = heredoc.delimiter.size();
+    while (matched < size && lexer.lookahead() != '\n' && lexer.lookahead() == heredoc.delimiter[matched]) {
+        lexer.advance(false);
+        matched = matched + 1;
+    }
+    return size > 0 && matched == size;
+}
+
+bool is_bare_dollar(GRV_scan.ScanLexer lexer) {
+    while (is_space(lexer.lookahead()) && lexer.lookahead() != '\n' && !lexer.is_at_end()) {
+        lexer.advance(true);
+    }
+    if (lexer.lookahead() != '$') {
+        return false;
+    }
+    lexer.advance(false);
+    lexer.mark_end();
+    return is_space(lexer.lookahead()) || lexer.is_at_end() || lexer.lookahead() == '"';
+}
+
+int scan_regex(GRV_scan.ScanLexer lexer, List<bool> valid) {
+    bool is_plain = valid[REGEX];
+    bool is_no_slash = valid[REGEX_NO_SLASH];
+    bool is_no_space = valid[REGEX_NO_SPACE];
+    if (is_plain || is_no_space) {
+        skip_spaces(lexer);
+    }
+    int first = lexer.lookahead();
+    if (first == '"' || (first == '\'' && !is_no_slash && !is_no_space)) {
+        return FALL_THROUGH;
+    }
+    if (first == '$' && is_no_slash) {
+        lexer.mark_end();
+        lexer.advance(false);
+        if (lexer.lookahead() == '(') {
+            return NO_TOKEN;
+        }
+    }
+    lexer.mark_end();
+    bool did_advance = false;
+    // something that is not a letter, a digit, `$`, `-` or `_`
+    bool has_special = false;
+    bool was_escape = false;
+    bool is_quoted = false;
+    int paren_depth = 0;
+    int bracket_depth = 0;
+    int brace_depth = 0;
+    bool is_done = false;
+    while (!is_done) {
+        if (is_quoted && lexer.lookahead() == '\'') {
+            is_quoted = false;
+            lexer.advance(false);
+            lexer.mark_end();
+        }
+        int code = lexer.lookahead();
+        if (code == 0) {
+            return NO_TOKEN;
+        }
+        if (code == '\'') {
+            is_quoted = !is_quoted;
+            lexer.advance(false);
+            did_advance = true;
+            was_escape = false;
+            continue;
+        }
+        if (code == '(') {
+            paren_depth = paren_depth + 1;
+        } else if (code == '[') {
+            bracket_depth = bracket_depth + 1;
+        } else if (code == '{') {
+            if (!was_escape) {
+                brace_depth = brace_depth + 1;
+            }
+        } else if (code == ')') {
+            is_done = paren_depth == 0;
+            paren_depth = paren_depth - 1;
+        } else if (code == ']') {
+            is_done = bracket_depth == 0;
+            bracket_depth = bracket_depth - 1;
+        } else if (code == '}') {
+            is_done = brace_depth == 0;
+            brace_depth = brace_depth - 1;
+        }
+        was_escape = code == '\\';
+        if (is_done) {
+            break;
+        }
+        bool was_space = !is_quoted && is_space(code);
+        if (is_plain) {
+            lexer.advance(false);
+            did_advance = true;
+            if (!was_space || paren_depth > 0) {
+                lexer.mark_end();
+            }
+        } else if (is_no_slash) {
+            if (code == '/') {
+                lexer.mark_end();
+                return token_if(did_advance, REGEX_NO_SLASH);
+            }
+            lexer.advance(false);
+            did_advance = true;
+            if (code == '\\') {
+                if (!lexer.is_at_end() && lexer.lookahead() != '[' && lexer.lookahead() != '/') {
+                    lexer.advance(false);
+                    lexer.mark_end();
+                }
+            } else if (!was_space) {
+                lexer.mark_end();
+            }
+        } else if (code == '\\') {
+            has_special = true;
+            lexer.advance(false);
+            if (!lexer.is_at_end()) {
+                lexer.advance(false);
+            }
+        } else if (code == '$') {
+            lexer.mark_end();
+            lexer.advance(false);
+            // do not parse a command substitution
+            if (lexer.lookahead() == '(') {
+                return NO_TOKEN;
+            }
+            // a `$` at the end always means a regex: 99999999$
+            if (is_space(lexer.lookahead())) {
+                lexer.mark_end();
+                return REGEX_NO_SPACE;
+            }
+        } else {
+            if (was_space && paren_depth == 0) {
+                lexer.mark_end();
+                return token_if(has_special, REGEX_NO_SPACE);
+            }
+            if (!is_alnum(code) && code != '-' && code != '_') {
+                has_special = true;
+            }
+            lexer.advance(false);
+        }
+    }
+    if (is_plain && !did_advance) {
+        return NO_TOKEN;
+    }
+    if (is_no_slash) {
+        return REGEX_NO_SLASH;
+    }
+    if (is_no_space) {
+        return REGEX_NO_SPACE;
+    }
+    return REGEX;
+}
+
+// the word after `:-` and the like in `${name:-word}`
+int scan_expansion_word(GRV_scan.ScanLexer lexer) {
+    bool has_word = false;
+    bool has_space = false;
+    while (true) {
+        if (lexer.lookahead() == '"') {
+            return NO_TOKEN;
+        }
+        if (lexer.lookahead() == '$') {
+            lexer.mark_end();
+            lexer.advance(false);
+            if (is_expansion_start(lexer.lookahead())) {
+                return token_if(has_word, EXPANSION_WORD);
+            }
+            has_word = true;
+        }
+        if (lexer.lookahead() == '}') {
+            lexer.mark_end();
+            return token_if(has_word || has_space, EXPANSION_WORD);
+        }
+        if (lexer.lookahead() == '(' && !has_word && !has_space) {
+            lexer.mark_end();
+            lexer.advance(false);
+            while (lexer.lookahead() != ')' && !lexer.is_at_end()) {
+                if (lexer.lookahead() == '$') {
+                    lexer.mark_end();
+                    lexer.advance(false);
+                    if (is_expansion_start(lexer.lookahead())) {
+                        return token_if(has_word, EXPANSION_WORD);
+                    }
+                    has_word = true;
+                } else {
+                    if (is_space(lexer.lookahead())) {
+                        has_space = true;
+                    } else {
+                        has_word = true;
+                    }
+                    lexer.advance(false);
+                }
+            }
+            lexer.mark_end();
+            if (lexer.lookahead() != ')') {
+                return NO_TOKEN;
+            }
+            has_word = true;
+            lexer.advance(false);
+            lexer.mark_end();
+            if (lexer.lookahead() == '}') {
+                return NO_TOKEN;
+            }
+        }
+        if (lexer.lookahead() == '\'' || lexer.is_at_end()) {
+            return NO_TOKEN;
+        }
+        if (is_space(lexer.lookahead())) {
+            has_space = true;
+        } else {
+            has_word = true;
+        }
+        lexer.advance(false);
+    }
+}
+
+// the `{` of `{1..9}`
+int scan_brace_start(GRV_scan.ScanLexer lexer) {
+    skip_spaces(lexer);
+    if (lexer.lookahead() != '{') {
+        return NO_TOKEN;
+    }
+    lexer.advance(false);
+    lexer.mark_end();
+    skip_digits(lexer);
+    for (int index in 0 .. 2) {
+        if (lexer.lookahead() != '.') {
+            return NO_TOKEN;
+        }
+        lexer.advance(false);
+    }
+    skip_digits(lexer);
+    return token_if(lexer.lookahead() == '}', BRACE_START);
+}
+
+int token_if(bool is_token, int index) {
+    if (is_token) {
+        return index;
+    }
+    return NO_TOKEN;
+}
+
+int flag_byte(bool is_set) {
+    if (is_set) {
+        return 1;
+    }
+    return 0;
+}
+
+void skip_spaces(GRV_scan.ScanLexer lexer) {
+    while (is_space(lexer.lookahead())) {
+        lexer.advance(true);
+    }
+}
+
+void skip_digits(GRV_scan.ScanLexer lexer) {
+    while (is_digit(lexer.lookahead())) {
+        lexer.advance(false);
+    }
+}
+
+bool is_at_line_start(GRV_scan.ScanLexer lexer) {
+    return lexer.position == 0 || lexer.text.byte_at(lexer.position - 1) == '\n';
+}
+
+bool is_expansion_sign(int code) {
+    return code == '#' || code == '=' || code == '!';
+}
+
+// after a `$`: does an expansion start here?
+bool is_expansion_start(int code) {
+    return code == '{' || code == '(' || code == '\'' || is_alnum(code);
+}
+
+/// glibc's iswspace
+bool is_space(int code) {
+    return code == ' ' || (code >= '\t' && code <= '\r') || code == 0x1680 || (code >= 0x2000 && code <= 0x200a && code != 0x2007) || code == 0x2028 || code == 0x2029 || code == 0x205f || code == 0x3000;
+}
+
+bool is_digit(int code) {
+    return code >= '0' && code <= '9';
+}
+
+bool is_alnum(int code) {
+    return is_digit(code) || is_alpha(code);
+}
+
+/// iswalpha: exact for ASCII and Latin-1; above, letters except the symbol, punctuation and emoji blocks
+bool is_alpha(int code) {
+    if (code < 128) {
+        return (code >= 'a' && code <= 'z') || (code >= 'A' && code <= 'Z');
+    }
+    if (code < 256) {
+        return code == 0xaa || code == 0xb5 || code == 0xba || (code >= 0xc0 && code != 0xd7 && code != 0xf7);
+    }
+    return !((code >= 0x2000 && code < 0x2c00) || (code >= 0x3000 && code < 0x3041) || (code >= 0xe000 && code < 0xf900) || (code >= 0xfe00 && code < 0xfe70) || (code >= 0x1f000 && code < 0x20000));
+}

@@ -37,6 +37,13 @@ two repositories at the same commits. Change: the files a query inherits (`; inh
 it, each once, by `tests/oracle/vendor_queries.py`; a comment line before each part names its source. The patterns are
 unchanged. The injections name these languages: python regex, printf, comment; the others jsdoc, comment, html, graphql, glimmer,
 styled, regex, css, angular, and whatever a tagged template is called (`sql` among them).
+## bash
+
+`bash.scm`, `folds/bash.scm` and `injections/bash.scm` are the highlights, folds and injections files of
+`queries/bash` in nvim-treesitter at the commit above; `textobjects/bash.scm` is the file of
+nvim-treesitter-textobjects at the commit above. All unchanged. nvim-treesitter has no indents file for bash.
+The injections name the languages `comment`, `regex`, `printf` and `readline`, and whatever a heredoc's
+delimiter says (`<<PYTHON`).
 ## m31
 
 `m31.scm`, `folds/m31.scm`, `indents/m31.scm` and `textobjects/m31.scm` are written for this repository, like the

@@ -1,0 +1,3 @@
+@@ bash tests/oracle/fixtures/bash/hello.sh
+injection.content 0 0 0 19
+injection.content 1 0 1 52

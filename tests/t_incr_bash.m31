@@ -1,0 +1,55 @@
+/* One mid-file edit of a bash script, and its undo: the incremental reparse gives the tree of a parse from
+ * scratch, heredoc state and all. */
+
+import core.GRV_edit;
+import core.GRV_glr;
+import core.GRV_grammar;
+import core.GRV_lang;
+import core.GRV_lexer;
+import core.GRV_lr;
+import core.GRV_tree;
+import io;
+import tests.GRV_check;
+
+GRV_check.Check check = GRV_check.Check();
+
+str read_or_empty(str path) {
+    match (io.read(path)) {
+        case Ok(str text): {
+            return text;
+        }
+        case Err(io.Error failure): {
+            return "";
+        }
+    }
+}
+
+// the tree of `after`, reusing `tree` (of the text before the edit), checked against a scratch parse
+GRV_tree.Tree reparse(GRV_check.Check check, str name, GRV_lexer.Lexer lexer, GRV_tree.Tree tree, str after, int start, int old_end, int new_end) {
+    GRV_edit.apply(tree, start, old_end, new_end);
+    GRV_glr.Parser parser = GRV_glr.begin(lexer, after, Option<GRV_tree.Tree>.Some(tree));
+    parser.has_finished_after(9223372036854775807);
+    GRV_tree.Tree fresh = GRV_glr.parse(lexer, after);
+    check.ok(name + ": no errors", !fresh.has_errors());
+    check.eq_str(name + ": incremental equals scratch", parser.tree.full(), fresh.full());
+    check.ok(name + ": nodes were reused", parser.reused_nodes > 0);
+    return parser.tree;
+}
+
+str part = "copy() {\n    local from=\"$1\"\n    cat <<EOF\nfrom $from\nto ${2:-here}\nEOF\n    [[ $from =~ ^a+$ ]] && echo a\"$from\"b\n}\n\n";
+str source = part.repeat(4);
+int middle = part.size() * 2 + part.index_of("from $from").or(0);
+match (GRV_grammar.load(read_or_empty("tests/data/bash/grammar.json"))) {
+    case Err(str reason): {
+        check.ok("load the grammar: " + reason, false);
+    }
+    case Ok(GRV_grammar.Grammar grammar): {
+        GRV_lexer.Lexer lexer = GRV_lexer.make(GRV_lr.build(GRV_lang.build(grammar)));
+        GRV_tree.Tree tree = GRV_glr.parse(lexer, source);
+        str added = "a $new line\n";
+        str changed = source.substr(0, middle) + added + source.substr(middle, source.size());
+        tree = reparse(check, "a line typed in a heredoc", lexer, tree, changed, middle, middle, middle + added.size());
+        reparse(check, "and taken out again", lexer, tree, source, middle, middle + added.size(), middle);
+    }
+}
+check.finish();
