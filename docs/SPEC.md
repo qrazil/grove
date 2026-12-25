@@ -1451,16 +1451,17 @@ pattern number, without duplicates. Supported syntax:
 - node patterns `(type ...)`, anonymous tokens `"text"`, wildcards `(_)` (named) and `_` (any), `(ERROR)`;
 - fields `field: pattern` and negated fields `!field`;
 - captures `@name` (several per node), alternations `[ ... ]`, groups of siblings `( (a) (b) )` (a plain
-  group is spliced into the parent's children; a quantified or captured group of several nodes is not
-  supported), quantifiers `? * +`, anchors `.` (first child, last child, immediate sibling; anonymous
-  nodes are skipped);
+  group is spliced into the parent's children; a quantified group of several nodes is not
+  supported; a capture on a plain group is on its first sibling, and on the next too while that one is optional),
+  quantifiers `? * +`, anchors `.` (first child, last child, immediate sibling; anonymous nodes are skipped,
+  except right after a child matched by `_`);
 - predicates `#eq?` `#not-eq?` `#any-eq?` `#match?` `#not-match?` `#lua-match?` `#not-lua-match?`
   `#any-of?` `#not-any-of?` `#has-ancestor?` `#has-parent?` and their `not-` forms (against a capture or a
   string, as the arguments say); an unknown predicate is true;
 - directives `#set!` (kept per pattern in `Query.properties`) and `#offset!` (the four deltas are
   reported on each `Found`; the caller applies them as nvim does).
 
-Not supported: quantified or captured multi-node groups, `#is?`/`#is-not?`, `(MISSING ...)` (not tested), supertype
+Not supported: quantified multi-node groups, `#is?`/`#is-not?`, `(MISSING ...)` (not tested), supertype
 subtyping (`(expression/identifier)`), predicates written with a different arity than nvim's, and
 `; inherits` / `; extends` (the caller concatenates files).
 
