@@ -277,8 +277,9 @@ bool Parser.can_merge(int first, int second) {
  * text that reduce to the same symbol in the same stack shape (tree-sitter compares them in
  * ts_parser__reduce through select_children). */
 /* Which of two merged versions to keep. The versions share the bottom of their stacks; the entries just
- * above the shared part hold the alternative readings, and those are what the choice is about. */
-bool Parser.should_replace_head(int current, int current_dyn, int candidate, int candidate_dyn) {
+ * above the shared part hold the alternative readings, and those are what the choice is about. With `is_kept` the
+ * versions were apart until now and trees that look alike are not compared: see is_alike. */
+bool Parser.should_replace_head(int current, int current_dyn, int candidate, int candidate_dyn, bool is_kept) {
     int low_current = current;
     int low_candidate = candidate;
     int walk_current = current;
@@ -289,7 +290,19 @@ bool Parser.should_replace_head(int current, int current_dyn, int candidate, int
         walk_current = stack.parent[walk_current];
         walk_candidate = stack.parent[walk_candidate];
     }
+    if (is_kept && is_alike(stack.node[low_current], stack.node[low_candidate])) {
+        return candidate_dyn > current_dyn;
+    }
     return should_replace(stack.node[low_current], current_dyn, stack.node[low_candidate], candidate_dyn);
+}
+
+/* What tree-sitter's stack__subtree_is_equivalent asks of two trees for the same text: when versions that went
+ * separate ways meet again with such trees, the first version keeps its own, however the insides differ. */
+bool Parser.is_alike(int left, int right) {
+    if (error_mark_of(left) + error_mark_of(right) > 0) {
+        return false;
+    }
+    return tree.node_symbol[left] == tree.node_symbol[right] && tree.size[left] == tree.size[right] && tree.padding[left] == tree.padding[right] && tree.kid_count[left] == tree.kid_count[right];
 }
 
 int Parser.find_twin(int top, int position, int index) {
@@ -304,7 +317,7 @@ int Parser.find_twin(int top, int position, int index) {
 void Parser.queue_next(int head, int position, int dyn) {
     for (int index in 0 .. next_head.size()) {
         if (can_merge(next_head[index], head) && next_position[index] == position) {
-            if (should_replace_head(next_head[index], next_dyn[index], head, dyn)) {
+            if (should_replace_head(next_head[index], next_dyn[index], head, dyn, true)) {
                 next_head[index] = head;
                 next_dyn[index] = dyn;
             }
@@ -432,6 +445,10 @@ void Parser.process(int index) {
         }
     }
     bool is_fragile = actions_end - found > 1 || work_head.size() - index - 1 + next_head.size() > 0;
+    bool has_shift = false;
+    for (int action_index in found .. actions_end) {
+        has_shift = has_shift || table.entries[action_index] % GRV_lr.ACTION_SPAN % 4 == GRV_lr.SHIFT;
+    }
     for (int action_index in found .. actions_end) {
         int action = table.entries[action_index] % GRV_lr.ACTION_SPAN;
         int kind = action % 4;
@@ -449,10 +466,16 @@ void Parser.process(int index) {
             int reduced_dyn = dyn + lang.prod_dyn[argument];
             int twin = find_twin(top, position, index);
             if (twin < 0) {
-                work_head.push(top);
-                work_position.push(position);
-                work_dyn.push(reduced_dyn);
-            } else if (should_replace_head(work_head[twin], work_dyn[twin], top, reduced_dyn)) {
+                /* the last reduction goes on as this version, before the others get their turn; the results of
+                 * earlier ones are new versions, after the rest */
+                int place = work_head.size();
+                if (action_index == actions_end - 1 && !has_shift) {
+                    place = index + 1;
+                }
+                work_head.insert(place, top);
+                work_position.insert(place, position);
+                work_dyn.insert(place, reduced_dyn);
+            } else if (should_replace_head(work_head[twin], work_dyn[twin], top, reduced_dyn, true)) {
                 work_head[twin] = top;
                 work_dyn[twin] = reduced_dyn;
             }
