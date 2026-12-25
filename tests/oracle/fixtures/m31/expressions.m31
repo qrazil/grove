@@ -1,0 +1,49 @@
+/* Precedence, generics against comparisons, postfix chains. */
+
+type Box<T> {
+    T value;
+}
+
+type Point {
+    int x;
+}
+
+interface Order {
+    int compare(Point left, Point right);
+}
+
+int compared(List<Point> points, Order order) {
+    return order.compare(points[0], points[1]);
+}
+
+bool is_less(bool is_one, bool is_two) {
+    return !is_one && is_two;
+}
+
+int size(List<List<int>> grid) {
+    return grid.size();
+}
+
+Option<int> first(Map<str, int> table) {
+    int found = table.get("one")?;
+    return Option<int>.Some(found + 1);
+}
+
+int low = 6;
+int high = 3;
+int mid = -low + high * 2 - ~high % 4 / 1;
+bool is_far = low < high || low + 1 <= high && mid > 0 == true;
+int bits = low & 1 | high ^ 2 << 3 >> 1;
+bool is_both = is_less(low < high, mid > 1);
+bool is_chained = low - high < mid && mid < size([[1, 2], [3]]);
+Box<Box<int>> nested = Box<Box<int>>(Box<int>(4));
+int deep = nested.value.value;
+Option<List<int>> none = Option<List<int>>.None;
+Map<str, int> table = {"one": 1, "two": 2};
+int one = first(table).or(0);
+List<Point> points = [Point(2), Point(1)];
+int difference = compared(points, (Point left, Point right) => left.x - right.x);
+float half = float(low) / 2.0;
+float raw = float.from_bits(0);
+bool is_grouped = (low > high) != (high < mid);
+print(str(half < raw) + str(is_grouped) + str(difference));

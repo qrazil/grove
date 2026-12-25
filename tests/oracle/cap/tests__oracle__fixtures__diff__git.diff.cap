@@ -1,0 +1,27 @@
+@@ diff tests/oracle/fixtures/diff/git.diff
+function 0 0 0 4
+variable.parameter 0 5 0 10
+string.special.path 0 11 0 36
+keyword 1 0 1 5
+constant 1 6 1 13
+punctuation.special 1 13 1 15
+constant 1 15 1 22
+number 1 23 1 29
+diff.minus 2 0 2 16
+punctuation.special 2 0 2 3
+string.special.path 2 4 2 16
+diff.plus 3 0 3 16
+punctuation.special 3 0 3 3
+string.special.path 3 4 3 16
+attribute 4 0 4 30
+diff.minus 7 0 7 13
+punctuation.special 7 0 7 1
+diff.plus 8 0 8 17
+punctuation.special 8 0 8 1
+diff.plus 9 0 9 13
+punctuation.special 9 0 9 1
+attribute 12 0 12 13
+diff.minus 13 0 13 4
+punctuation.special 13 0 13 1
+diff.plus 14 0 14 4
+punctuation.special 14 0 14 1

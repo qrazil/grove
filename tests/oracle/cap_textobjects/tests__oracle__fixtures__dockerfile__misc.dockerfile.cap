@@ -1,0 +1,4 @@
+@@ dockerfile tests/oracle/fixtures/dockerfile/misc.dockerfile
+number.inner 7 7 7 13
+number.inner 7 14 7 17
+number.inner 7 18 7 31

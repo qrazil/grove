@@ -1,0 +1,243 @@
+/* The external scanner of tree-sitter-html (<https://github.com/tree-sitter/tree-sitter-html>,
+ * src/scanner.c and src/tag.h at commit cbb91a0ff3621245e890d1c50cc811bffb77a26b, MIT licence,
+ * Copyright (c) 2014 Max Brunsfeld), rewritten.
+ *
+ * The state is the stack of open elements, by upper-case tag name. With it the scanner knows which end tag
+ * matches, which elements have no end tag (`<br>`), and where an end tag may be left out (`<li>` ends the
+ * `<li>` before it): there it produces an implicit end tag, a token of no width. It also reads comments and
+ * the raw text of `<script>` and `<style>`.
+ *
+ * The state is saved as the names joined by newlines. The original numbers the known names to fit 1024 bytes
+ * and drops the tags that do not; nothing is dropped here. */
+
+import core.GRV_scan;
+import core.GRV_scan_chars;
+
+const int START_TAG_NAME = 0;
+const int SCRIPT_START_TAG_NAME = 1;
+const int STYLE_START_TAG_NAME = 2;
+const int END_TAG_NAME = 3;
+const int ERRONEOUS_END_TAG_NAME = 4;
+const int SELF_CLOSING_TAG_DELIMITER = 5;
+const int IMPLICIT_END_TAG = 6;
+const int RAW_TEXT = 7;
+const int COMMENT = 8;
+const str VOID_TAGS = " AREA BASE BASEFONT BGSOUND BR COL COMMAND EMBED FRAME HR IMAGE IMG INPUT ISINDEX KEYGEN LINK MENUITEM META NEXTID PARAM SOURCE TRACK WBR ";
+const str OTHER_TAGS = " A ABBR ADDRESS ARTICLE ASIDE AUDIO B BDI BDO BLOCKQUOTE BODY BUTTON CANVAS CAPTION CITE CODE COLGROUP DATA DATALIST DD DEL DETAILS DFN DIALOG DIV DL DT EM FIELDSET FIGCAPTION FIGURE FOOTER FORM H1 H2 H3 H4 H5 H6 HEAD HEADER HGROUP HTML I IFRAME INS KBD LABEL LEGEND LI MAIN MAP MARK MATH MENU METER NAV NOSCRIPT OBJECT OL OPTGROUP OPTION OUTPUT P PICTURE PRE PROGRESS Q RB RP RT RTC RUBY S SAMP SCRIPT SECTION SELECT SLOT SMALL SPAN STRONG STYLE SUB SUMMARY SUP SVG TABLE TBODY TD TEMPLATE TEXTAREA TFOOT TH THEAD TIME TITLE TR U UL VAR VIDEO ";
+const str NOT_IN_PARAGRAPH = " ADDRESS ARTICLE ASIDE BLOCKQUOTE DETAILS DIV DL FIELDSET FIGCAPTION FIGURE FOOTER FORM H1 H2 H3 H4 H5 H6 HEADER HR MAIN NAV OL P PRE SECTION ";
+
+pub type HtmlScanner {
+    // the open elements, innermost last
+    List<str> tags = [];
+}
+
+pub int HtmlScanner.scan(GRV_scan.ScanLexer lexer, List<bool> valid) {
+    if (valid[RAW_TEXT] && !valid[START_TAG_NAME] && !valid[END_TAG_NAME]) {
+        return scan_raw_text(lexer);
+    }
+    while (GRV_scan_chars.is_space(lexer.lookahead())) {
+        lexer.advance(true);
+    }
+    int code = lexer.lookahead();
+    if (code == 60) {
+        lexer.mark_end();
+        lexer.advance(false);
+        if (lexer.lookahead() == 33) {
+            lexer.advance(false);
+            return scan_comment(lexer);
+        }
+        if (valid[IMPLICIT_END_TAG]) {
+            return scan_implicit_end_tag(lexer);
+        }
+    } else if (code == 0) {
+        if (valid[IMPLICIT_END_TAG]) {
+            return scan_implicit_end_tag(lexer);
+        }
+    } else if (code == 47) {
+        if (valid[SELF_CLOSING_TAG_DELIMITER]) {
+            return scan_self_closing(lexer);
+        }
+    } else if (!valid[RAW_TEXT]) {
+        if (valid[START_TAG_NAME]) {
+            return scan_start_tag_name(lexer);
+        }
+        if (valid[END_TAG_NAME]) {
+            return scan_end_tag_name(lexer);
+        }
+    }
+    return -1;
+}
+
+int HtmlScanner.scan_raw_text(GRV_scan.ScanLexer lexer) {
+    if (tags.size() == 0) {
+        return -1;
+    }
+    lexer.mark_end();
+    str closer = "</STYLE";
+    if (tags[tags.size() - 1] == "SCRIPT") {
+        closer = "</SCRIPT";
+    }
+    int matched = 0;
+    while (lexer.lookahead() != 0) {
+        if (GRV_scan_chars.upper(lexer.lookahead()) == closer.byte_at(matched)) {
+            matched = matched + 1;
+            if (matched == closer.size()) {
+                break;
+            }
+            lexer.advance(false);
+        } else {
+            matched = 0;
+            lexer.advance(false);
+            lexer.mark_end();
+        }
+    }
+    return RAW_TEXT;
+}
+
+int HtmlScanner.scan_implicit_end_tag(GRV_scan.ScanLexer lexer) {
+    str parent = "";
+    if (tags.size() > 0) {
+        parent = tags[tags.size() - 1];
+    }
+    bool is_closing = lexer.lookahead() == 47;
+    if (is_closing) {
+        lexer.advance(false);
+    } else if (is_in(VOID_TAGS, parent)) {
+        tags.pop();
+        return IMPLICIT_END_TAG;
+    }
+    str name = scan_tag_name(lexer);
+    if (name == "" && !lexer.is_at_end()) {
+        return -1;
+    }
+    if (is_closing) {
+        if (parent != "" && parent == name) {
+            return -1;
+        }
+        // the end tag of an element further out: what is open inside it ends here
+        for (str open in tags) {
+            if (open == name || (!is_known(open) && !is_known(name))) {
+                tags.pop();
+                return IMPLICIT_END_TAG;
+            }
+        }
+    } else if (parent != "" && (!can_contain(parent, name) || (lexer.is_at_end() && (parent == "HTML" || parent == "HEAD" || parent == "BODY")))) {
+        tags.pop();
+        return IMPLICIT_END_TAG;
+    }
+    return -1;
+}
+
+int HtmlScanner.scan_start_tag_name(GRV_scan.ScanLexer lexer) {
+    str name = scan_tag_name(lexer);
+    if (name == "") {
+        return -1;
+    }
+    tags.push(name);
+    if (name == "SCRIPT") {
+        return SCRIPT_START_TAG_NAME;
+    }
+    if (name == "STYLE") {
+        return STYLE_START_TAG_NAME;
+    }
+    return START_TAG_NAME;
+}
+
+int HtmlScanner.scan_end_tag_name(GRV_scan.ScanLexer lexer) {
+    str name = scan_tag_name(lexer);
+    if (name == "") {
+        return -1;
+    }
+    if (tags.size() > 0 && tags[tags.size() - 1] == name) {
+        tags.pop();
+        return END_TAG_NAME;
+    }
+    return ERRONEOUS_END_TAG_NAME;
+}
+
+int HtmlScanner.scan_self_closing(GRV_scan.ScanLexer lexer) {
+    lexer.advance(false);
+    if (lexer.lookahead() != 62) {
+        return -1;
+    }
+    lexer.advance(false);
+    if (tags.size() > 0) {
+        tags.pop();
+    }
+    return SELF_CLOSING_TAG_DELIMITER;
+}
+
+pub bytes HtmlScanner.save() {
+    return tags.join("\n").to_bytes();
+}
+
+pub void HtmlScanner.restore(bytes state) {
+    tags = [];
+    if (state.size() > 0) {
+        tags = state.utf8().or("").split("\n");
+    }
+}
+
+bool is_in(str names, str name) {
+    return name != "" && names.contains(" " + name + " ");
+}
+
+bool is_known(str name) {
+    return is_in(VOID_TAGS, name) || is_in(OTHER_TAGS, name);
+}
+
+// may an element `child` be inside `parent`, or does its start tag end `parent`
+bool can_contain(str parent, str child) {
+    if (parent == "LI" || parent == "OPTGROUP" || parent == "TR") {
+        return child != parent;
+    }
+    if (parent == "DT" || parent == "DD") {
+        return child != "DT" && child != "DD";
+    }
+    if (parent == "P") {
+        return !is_in(NOT_IN_PARAGRAPH, child);
+    }
+    if (parent == "COLGROUP") {
+        return child == "COL";
+    }
+    if (parent == "RB" || parent == "RT" || parent == "RP") {
+        return child != "RB" && child != "RT" && child != "RP";
+    }
+    if (parent == "TD" || parent == "TH") {
+        return child != "TD" && child != "TH" && child != "TR";
+    }
+    return true;
+}
+
+// a tag name in upper case, "" if there is none
+str scan_tag_name(GRV_scan.ScanLexer lexer) {
+    int from = lexer.position;
+    while (GRV_scan_chars.is_alnum(lexer.lookahead()) || lexer.lookahead() == 45 || lexer.lookahead() == 58) {
+        lexer.advance(false);
+    }
+    return lexer.text.substr(from, lexer.position).to_upper();
+}
+
+// after `<!`
+int scan_comment(GRV_scan.ScanLexer lexer) {
+    for (int index in 0 .. 2) {
+        if (lexer.lookahead() != 45) {
+            return -1;
+        }
+        lexer.advance(false);
+    }
+    int dashes = 0;
+    while (lexer.lookahead() != 0) {
+        int code = lexer.lookahead();
+        lexer.advance(false);
+        if (code == 45) {
+            dashes = dashes + 1;
+        } else if (code == 62 && dashes >= 2) {
+            lexer.mark_end();
+            return COMMENT;
+        } else {
+            dashes = 0;
+        }
+    }
+    return -1;
+}

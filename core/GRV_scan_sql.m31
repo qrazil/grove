@@ -1,0 +1,88 @@
+/* The external scanner of tree-sitter-sql (<https://github.com/derekstride/tree-sitter-sql>, src/scanner.c
+ * at commit b9d109588d5b5ed986c857464830c2f0bef53f18, MIT licence, Copyright (c) 2021 Derek Stride),
+ * rewritten.
+ *
+ * PostgreSQL's dollar quotes, `$tag$ ... $tag$`: as one string token, or as a start tag, SQL text and an end
+ * tag (function bodies). The state is the start tag that is open. */
+
+import core.GRV_scan;
+import core.GRV_scan_chars;
+
+const int START_TAG = 0;
+const int END_TAG = 1;
+const int DOLLAR_STRING = 2;
+
+pub type SqlScanner {
+    // the open start tag with its dollars, "" if there is none
+    str start_tag = "";
+}
+
+pub int SqlScanner.scan(GRV_scan.ScanLexer lexer, List<bool> valid) {
+    if (valid[START_TAG] && start_tag == "") {
+        skip_space(lexer);
+        str tag = scan_tag(lexer);
+        if (tag == "") {
+            return -1;
+        }
+        start_tag = tag;
+        return START_TAG;
+    }
+    if (valid[END_TAG] && start_tag != "") {
+        skip_space(lexer);
+        if (scan_tag(lexer) == start_tag) {
+            start_tag = "";
+            return END_TAG;
+        }
+        return -1;
+    }
+    if (valid[DOLLAR_STRING]) {
+        lexer.mark_end();
+        skip_space(lexer);
+        str tag = scan_tag(lexer);
+        if (tag == "" || tag == start_tag) {
+            return -1;
+        }
+        while (!lexer.is_at_end()) {
+            str closer = scan_tag(lexer);
+            if (closer == tag) {
+                lexer.mark_end();
+                return DOLLAR_STRING;
+            }
+            if (closer == "") {
+                lexer.advance(false);
+            }
+        }
+    }
+    return -1;
+}
+
+pub bytes SqlScanner.save() {
+    return start_tag.to_bytes();
+}
+
+pub void SqlScanner.restore(bytes state) {
+    start_tag = state.utf8().or("");
+}
+
+void skip_space(GRV_scan.ScanLexer lexer) {
+    while (GRV_scan_chars.is_space(lexer.lookahead())) {
+        lexer.advance(true);
+    }
+}
+
+// `$tag$` at the position, or "" (what was read of it stays read)
+str scan_tag(GRV_scan.ScanLexer lexer) {
+    if (lexer.lookahead() != 36) {
+        return "";
+    }
+    int from = lexer.position;
+    lexer.advance(false);
+    while (lexer.lookahead() != 36 && !GRV_scan_chars.is_space(lexer.lookahead()) && !lexer.is_at_end()) {
+        lexer.advance(false);
+    }
+    if (lexer.lookahead() != 36) {
+        return "";
+    }
+    lexer.advance(false);
+    return lexer.text.substr(from, lexer.position);
+}

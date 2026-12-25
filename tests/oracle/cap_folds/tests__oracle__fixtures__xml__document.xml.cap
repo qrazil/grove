@@ -1,0 +1,10 @@
+@@ xml tests/oracle/fixtures/xml/document.xml
+fold 1 0 1 23
+fold 2 0 10 10
+fold 3 2 3 39
+fold 4 2 4 54
+fold 5 2 5 17
+fold 6 2 9 9
+fold 7 4 7 22
+fold 8 4 8 41
+fold 8 15 8 28

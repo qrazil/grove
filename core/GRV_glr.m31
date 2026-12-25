@@ -516,19 +516,20 @@ void Parser.process(int index) {
     while (actions_end < limit && table.entries[actions_end] / GRV_lr.ACTION_SPAN == term) {
         actions_end = actions_end + 1;
     }
+    int shift_scan = token.scan_to;
+    int leaf_flags = token.leaf_flags;
     if (actions_end == found) {
         if (term > 0 && lang.has_flag(term, GRV_lang.F_EXTRA)) {
-            int leaf = tree.add_token(term, start - position, stop - start, examined - stop, GRV_tree.FLAG_EXTRA);
+            // an extra the scanner produced (YAML's comment) moves its state on like any external token
+            int leaf = tree.add_token(term, start - position, stop - start, examined - stop, GRV_tree.FLAG_EXTRA + leaf_flags);
             tree.scan_in[leaf] = stack.scan[head];
-            tree.scan_out[leaf] = stack.scan[head];
-            queue_next(stack.push(state, head, leaf, true, stack.scan[head], 0), stop, dyn);
+            tree.scan_out[leaf] = shift_scan;
+            queue_next(stack.push(state, head, leaf, true, shift_scan, 0), stop, dyn);
         } else {
             note_dead(head, position, term, start, stop, examined);
         }
         return;
     }
-    int shift_scan = token.scan_to;
-    int leaf_flags = token.leaf_flags;
     // the last reduction goes on as this version, with its token; a shift ends it, and other reductions read their own
     int keeper = -1;
     for (int action_index in found .. actions_end) {

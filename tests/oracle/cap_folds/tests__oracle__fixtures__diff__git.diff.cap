@@ -1,0 +1,5 @@
+@@ diff tests/oracle/fixtures/diff/git.diff
+fold 0 0 15 0
+fold 4 0 15 0
+fold 4 0 12 0
+fold 12 0 15 0

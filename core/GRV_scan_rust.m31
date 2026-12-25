@@ -1,0 +1,252 @@
+/* The external scanner of tree-sitter-rust (<https://github.com/tree-sitter/tree-sitter-rust>,
+ * src/scanner.c at commit e86119bdb4968b9799f6a014ca2401c178d54b5f, MIT licence, Copyright (c) 2017
+ * Maxim Sokolov), rewritten.
+ *
+ * What a regular lexer cannot do: raw strings (`r##"..."##` ends at a quote with the same number of `#`:
+ * that number is the state), block comments that nest, and floats (`1.5` and `1.` are floats, `1..2` and
+ * `1.max(2)` start with an integer). It also reads string content and the parts of doc comments. */
+
+import core.GRV_scan;
+import core.GRV_scan_chars;
+
+const int STRING_CONTENT = 0;
+const int RAW_STRING_START = 1;
+const int RAW_STRING_CONTENT = 2;
+const int RAW_STRING_END = 3;
+const int FLOAT = 4;
+const int OUTER_DOC_MARKER = 5;
+const int INNER_DOC_MARKER = 6;
+const int BLOCK_COMMENT_CONTENT = 7;
+const int LINE_DOC_CONTENT = 8;
+const int ERROR_SENTINEL = 9;
+const int AFTER_SLASH = 0;
+const int AFTER_ASTERISK = 1;
+const int CONTINUING = 2;
+
+pub type RustScanner {
+    int hash_count = 0;
+}
+
+pub int RustScanner.scan(GRV_scan.ScanLexer lexer, List<bool> valid) {
+    if (valid[ERROR_SENTINEL]) {
+        return -1;
+    }
+    if (valid[BLOCK_COMMENT_CONTENT] || valid[INNER_DOC_MARKER] || valid[OUTER_DOC_MARKER]) {
+        return scan_block_comment(lexer, valid);
+    }
+    if (valid[STRING_CONTENT] && !valid[FLOAT]) {
+        return scan_string_content(lexer);
+    }
+    if (valid[LINE_DOC_CONTENT]) {
+        // the newline is part of the content
+        while (!lexer.is_at_end() && lexer.lookahead() != 10) {
+            lexer.advance(false);
+        }
+        lexer.advance(false);
+        return LINE_DOC_CONTENT;
+    }
+    while (GRV_scan_chars.is_space(lexer.lookahead())) {
+        lexer.advance(true);
+    }
+    int code = lexer.lookahead();
+    if (valid[RAW_STRING_START] && (code == 114 || code == 98 || code == 99)) {
+        return scan_raw_string_start(lexer);
+    }
+    if (valid[RAW_STRING_CONTENT]) {
+        return scan_raw_string_content(lexer);
+    }
+    if (valid[RAW_STRING_END] && code == 34) {
+        for (int index in 0 .. hash_count + 1) {
+            lexer.advance(false);
+        }
+        return RAW_STRING_END;
+    }
+    if (valid[FLOAT] && GRV_scan_chars.is_digit(code)) {
+        return scan_float(lexer);
+    }
+    return -1;
+}
+
+int RustScanner.scan_raw_string_start(GRV_scan.ScanLexer lexer) {
+    if (lexer.lookahead() != 114) {
+        lexer.advance(false);
+    }
+    if (lexer.lookahead() != 114) {
+        return -1;
+    }
+    lexer.advance(false);
+    int hashes = 0;
+    while (lexer.lookahead() == 35) {
+        lexer.advance(false);
+        hashes = hashes + 1;
+    }
+    if (lexer.lookahead() != 34) {
+        return -1;
+    }
+    lexer.advance(false);
+    // one byte, as in the original
+    hash_count = hashes & 255;
+    return RAW_STRING_START;
+}
+
+int RustScanner.scan_raw_string_content(GRV_scan.ScanLexer lexer) {
+    while (!lexer.is_at_end()) {
+        if (lexer.lookahead() == 34) {
+            lexer.mark_end();
+            lexer.advance(false);
+            int hashes = 0;
+            while (lexer.lookahead() == 35 && hashes < hash_count) {
+                lexer.advance(false);
+                hashes = hashes + 1;
+            }
+            if (hashes == hash_count) {
+                return RAW_STRING_CONTENT;
+            }
+        } else {
+            lexer.advance(false);
+        }
+    }
+    return -1;
+}
+
+pub bytes RustScanner.save() {
+    bytes out = [hash_count];
+    return out;
+}
+
+pub void RustScanner.restore(bytes state) {
+    hash_count = 0;
+    if (state.size() == 1) {
+        hash_count = state[0];
+    }
+}
+
+bool is_number_char(int code) {
+    return code == 95 || GRV_scan_chars.is_digit(code);
+}
+
+void skip_number(GRV_scan.ScanLexer lexer) {
+    while (is_number_char(lexer.lookahead())) {
+        lexer.advance(false);
+    }
+}
+
+int scan_string_content(GRV_scan.ScanLexer lexer) {
+    int from = lexer.position;
+    while (lexer.lookahead() != 34 && lexer.lookahead() != 92) {
+        if (lexer.is_at_end()) {
+            return -1;
+        }
+        lexer.advance(false);
+    }
+    lexer.mark_end();
+    if (lexer.position == from) {
+        return -1;
+    }
+    return STRING_CONTENT;
+}
+
+int scan_float(GRV_scan.ScanLexer lexer) {
+    lexer.advance(false);
+    skip_number(lexer);
+    bool is_float = false;
+    if (lexer.lookahead() == 46) {
+        is_float = true;
+        lexer.advance(false);
+        if (GRV_scan_chars.is_alpha(lexer.lookahead()) || lexer.lookahead() == 46) {
+            return -1;
+        }
+        skip_number(lexer);
+    }
+    lexer.mark_end();
+    if (lexer.lookahead() == 101 || lexer.lookahead() == 69) {
+        is_float = true;
+        lexer.advance(false);
+        if (lexer.lookahead() == 43 || lexer.lookahead() == 45) {
+            lexer.advance(false);
+        }
+        if (!is_number_char(lexer.lookahead())) {
+            return FLOAT;
+        }
+        skip_number(lexer);
+        lexer.mark_end();
+    }
+    if (!is_float) {
+        return -1;
+    }
+    int suffix = lexer.lookahead();
+    if (suffix == 117 || suffix == 105 || suffix == 102) {
+        lexer.advance(false);
+        if (GRV_scan_chars.is_digit(lexer.lookahead())) {
+            while (GRV_scan_chars.is_digit(lexer.lookahead())) {
+                lexer.advance(false);
+            }
+            lexer.mark_end();
+        }
+    }
+    return FLOAT;
+}
+
+// after `/*`: a doc marker (`!` or a single `*`), or the content up to the `*/` of the same depth
+int scan_block_comment(GRV_scan.ScanLexer lexer, List<bool> valid) {
+    int code = lexer.lookahead();
+    if (valid[INNER_DOC_MARKER] && code == 33) {
+        lexer.advance(false);
+        return INNER_DOC_MARKER;
+    }
+    lexer.advance(false);
+    if (valid[OUTER_DOC_MARKER] && code == 42) {
+        lexer.mark_end();
+        if (lexer.lookahead() == 47) {
+            // `/**/` is empty
+            return -1;
+        }
+        if (lexer.lookahead() != 42) {
+            return OUTER_DOC_MARKER;
+        }
+    }
+    if (!valid[BLOCK_COMMENT_CONTENT]) {
+        return -1;
+    }
+    int state = CONTINUING;
+    if (code == 42) {
+        state = AFTER_ASTERISK;
+        if (lexer.lookahead() == 47) {
+            return -1;
+        }
+    } else if (code == 47) {
+        state = AFTER_SLASH;
+    }
+    int depth = 1;
+    // a comment that is not closed runs to the end of the text, as in the original
+    while (!lexer.is_at_end() && depth != 0) {
+        code = lexer.lookahead();
+        if (state == AFTER_SLASH) {
+            if (code == 42) {
+                depth = depth + 1;
+            }
+            state = CONTINUING;
+        } else if (state == AFTER_ASTERISK) {
+            if (code == 42) {
+                lexer.mark_end();
+            } else {
+                if (code == 47) {
+                    depth = depth - 1;
+                }
+                state = CONTINUING;
+            }
+        } else {
+            lexer.mark_end();
+            if (code == 47) {
+                state = AFTER_SLASH;
+            } else if (code == 42) {
+                state = AFTER_ASTERISK;
+            }
+        }
+        lexer.advance(false);
+        if (code == 47 && depth != 0) {
+            lexer.mark_end();
+        }
+    }
+    return BLOCK_COMMENT_CONTENT;
+}

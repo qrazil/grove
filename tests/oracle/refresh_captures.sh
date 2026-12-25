@@ -7,16 +7,16 @@
 #
 #   GROVE_PARSER_DIR=/dir/with/json.so,c.so,lua.so NVIM_TS=/path/to/nvim-treesitter bash tests/oracle/refresh_captures.sh [MANIFEST]
 #
-# The parsers must be built from the same revision as tests/data/LANG/grammar.json (see refresh.sh).
+# MANIFEST (default tests/oracle/fixtures.tsv) limits it to some files. The parsers must be built from the same revision as tests/data/LANG/grammar.json (see refresh.sh).
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-MANIFEST=${1:-tests/oracle/fixtures.tsv}
+manifest=${1:-tests/oracle/fixtures.tsv}
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 dump() { # KIND QUERY_DIR OUT
     local kind=$1 dir=$2 out=$3
     mkdir -p "$out"
-    awk -F'\t' -v d="$dir" '!/^#/ && NF >= 2 { print $1 "\t" d "/" $1 ".scm\t" $2 }' "$MANIFEST" \
+    awk -F'\t' -v d="$dir" '!/^#/ && NF >= 2 { print $1 "\t" d "/" $1 ".scm\t" $2 }' "$manifest" \
         | while IFS=$'\t' read -r lang query path; do if [ -f "$query" ]; then printf '%s\t%s\t%s\n' "$lang" "$query" "$path"; fi; done > "$work/$kind.tsv"
     nvim -u NONE --headless -l tests/oracle/dump_captures.lua "$work/$kind.tsv" "$out"
     echo "$kind: $(wc -l < "$work/$kind.tsv") files into $out"
@@ -26,7 +26,7 @@ for kind in textobjects folds injections; do
     dump "$kind" "tests/data/queries/$kind" "tests/oracle/cap_$kind"
 done
 mkdir -p tests/oracle/ind
-awk -F'\t' '!/^#/ && NF >= 2 { print $1 "\ttests/data/queries/indents/" $1 ".scm\t" $2 }' "$MANIFEST" \
+awk -F'\t' '!/^#/ && NF >= 2 { print $1 "\ttests/data/queries/indents/" $1 ".scm\t" $2 }' "$manifest" \
     | while IFS=$'\t' read -r lang query path; do if [ -f "$query" ]; then printf '%s\t%s\t%s\n' "$lang" "$query" "$path"; fi; done > "$work/ind.tsv"
 nvim -u NONE --headless -l tests/oracle/dump_indent.lua "$work/ind.tsv" tests/oracle/ind
 echo "indent: $(wc -l < "$work/ind.tsv") files into tests/oracle/ind"

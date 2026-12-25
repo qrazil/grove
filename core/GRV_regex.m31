@@ -461,8 +461,10 @@ int Regex.bracket() {
             high_end = peek();
             position = position + 1;
             if (high_end == 92) {
-                high_end = escape_value(peek());
+                // the letter is behind before its value is read: `\x08` has digits after it
+                int high_letter = peek();
                 position = position + 1;
+                high_end = escape_value(high_letter);
             }
         }
         add_range(lows, highs, low_end, high_end);

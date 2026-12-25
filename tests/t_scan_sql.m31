@@ -1,0 +1,36 @@
+/* The SQL external scanner, driven directly: dollar quotes. */
+
+import core.GRV_scan;
+import core.GRV_scan_sql;
+import tests.GRV_check;
+
+GRV_check.Check check = GRV_check.Check();
+
+List<bool> valid_of(List<int> wanted) {
+    List<bool> flags = [];
+    for (int index in 0 .. 3) {
+        flags.push(wanted.contains(index));
+    }
+    return flags;
+}
+
+// scan from the start of `text`: [token index, token start, token end]
+List<int> run(GRV_scan.Scanner scanner, str text, List<int> wanted) {
+    GRV_scan.ScanLexer lexer = GRV_scan.ScanLexer(text);
+    int index = scanner.scan(lexer, valid_of(wanted));
+    return [index, lexer.token_start, lexer.token_end()];
+}
+
+GRV_scan.Scanner scanner = GRV_scan_sql.SqlScanner();
+check.eq_int("a dollar string is one token", run(scanner, " $a$ x $$ y $a$ z", [2])[2], 15);
+check.eq_int("which must end", run(scanner, "$a$ x $$ y", [2])[0], -1);
+check.eq_int("a start tag", run(scanner, "$b$ x", [0, 2])[0], 0);
+bytes saved = scanner.save();
+check.ok("is the state", saved == "$b$".to_bytes());
+check.eq_int("another tag does not end it", run(scanner, "$$ x", [1])[0], -1);
+check.eq_int("the same does", run(scanner, " $b$ x", [1])[2], 4);
+check.eq_int("and nothing is open", scanner.save().size(), 0);
+scanner.restore(saved);
+check.eq_int("a restored scanner ends its own string", run(scanner, "$b$", [1, 2])[0], 1);
+check.eq_int("a parameter is not a tag", run(scanner, "$1 + 2", [0, 2])[0], -1);
+check.finish();

@@ -1,0 +1,3 @@
+@@ yaml tests/oracle/fixtures/yaml/service.yaml
+injection.content 0 0 0 23
+injection.content 12 15 12 28

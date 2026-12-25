@@ -4,26 +4,24 @@
  * states (plus the valid set it belongs to); its transitions are computed the
  * first time they are needed and kept (a dense row for ASCII, a map for the
  * rest). A state accepts the best terminal that ends there: higher lexical
- * precedence, then a string over a pattern, then the terminal that appeared
- * first; across lengths the longest match wins unless it has a lower
- * precedence. Only the terminals valid in the current parse state (plus the
+ * precedence, then a string over a pattern, then an immediate token, then the terminal that appeared
+ * first. Only the terminals valid in the current parse state (plus the
  * extras) take part (docs/SPEC.md 3.5).
  *
  * Whitespace extras ("skip" terminals) are not tokens. The NFA of a skip ends in
  * a RESTART marker standing for "the start of the non-immediate tokens valid
- * here". A character is padding (the token start moves past it) only if every
- * way of consuming it is a skip; if a token can also start with it, it belongs to
- * the match, and the match may continue through further skips into a longer
- * token, but then only through characters that are both a skip and the start of
- * a token (a pure skip after an accepted token ends the match, and so does any
- * character that only starts a token, a comment included). The
- * restart is dropped once the state accepts a token of precedence above the
- * skip's (0). These rules are inferred from the oracle, not from the
- * generator: C's `"\n"` after `#include <x>` takes the newline and the blank line
- * after it (restart kept, same precedence), a space after an escape inside a
- * string is content and not the start of the next escape (restart dropped,
- * content has precedence 1), and `preproc_arg` (precedence -1) keeps its leading
- * space (a first character is never decided by precedence). External terminals
+ * here", so a character that is both whitespace and the start of a token goes both
+ * ways. A character is padding (the token start moves past it) only if every way
+ * of consuming it is a skip. Once a state accepts a token T, a character is
+ * still consumed only if (the rule of tree-sitter's generator, `prefer_transition`):
+ *
+ *   - a token of higher precedence than T can continue with it; or
+ *   - one of the same precedence can, the character is not pure padding, and, where
+ *     whitespace could also still be skipped, T itself is among the tokens that go on.
+ *
+ * So C's `"\n"` after `#include <x>` takes the blank lines after it, make's blank
+ * after `=` ends before the text of the value, and an empty ini comment ends
+ * before its line break. The last accepting state reached is the token. External terminals
  * have no NFA: a scanner provides them. */
 
 import core.GRV_lang;
@@ -34,6 +32,8 @@ import core.GRV_scanners;
 
 const int ROW = 128;
 const int WIDE_SPAN = 2097152;
+/// below every lexical precedence
+const int LOWEST = -2000000000;
 
 pub type Lexer {
     pub GRV_lang.Lang lang;
@@ -50,7 +50,6 @@ pub type Lexer {
     List<List<int>> sets = [];
     List<int> accept = [];
     List<int> state_valid = [];
-    List<bool> state_partial = [];
     List<int> row = [];
     List<int> row_skip = [];
     List<int> is_skip_state = [];
@@ -92,6 +91,18 @@ List<int> Lexer.closure(List<int> seeds) {
     return out;
 }
 
+// what kind of token wins at equal precedence, as in tree-sitter: strings, then those that take no padding
+int Lexer.implicit_precedence(int term) {
+    int value = 0;
+    if (lang.has_flag(term, GRV_lang.F_STRING)) {
+        value = 2;
+    }
+    if (lang.has_flag(term, GRV_lang.F_IMMEDIATE)) {
+        value = value + 1;
+    }
+    return value;
+}
+
 // is terminal `left` a better match than `right` when both accept the same text
 bool Lexer.is_better(int left, int right) {
     if (right < 0) {
@@ -100,16 +111,14 @@ bool Lexer.is_better(int left, int right) {
     if (lang.symbol_prec[left] != lang.symbol_prec[right]) {
         return lang.symbol_prec[left] > lang.symbol_prec[right];
     }
-    bool is_left_string = lang.has_flag(left, GRV_lang.F_STRING);
-    bool is_right_string = lang.has_flag(right, GRV_lang.F_STRING);
-    if (is_left_string != is_right_string) {
-        return is_left_string;
+    if (implicit_precedence(left) != implicit_precedence(right)) {
+        return implicit_precedence(left) > implicit_precedence(right);
     }
     return left < right;
 }
 
 /* The closure of the starts of the non-immediate terminals valid for `valid`. */
-List<int> Lexer.hub_of(int valid, bool is_partial) {
+List<int> Lexer.hub_of(int valid) {
     match (hubs.get(valid)) {
         case Some(List<int> known): {
             return known;
@@ -128,11 +137,8 @@ List<int> Lexer.hub_of(int valid, bool is_partial) {
     return members;
 }
 
-int Lexer.dfa_state(List<int> members, int valid, bool is_partial) {
+int Lexer.dfa_state(List<int> members, int valid) {
     str key = str(valid) + "|" + set_key(members);
-    if (is_partial) {
-        key = "p" + key;
-    }
     match (set_ids.get(key)) {
         case Some(int known): {
             return known;
@@ -151,7 +157,6 @@ int Lexer.dfa_state(List<int> members, int valid, bool is_partial) {
     }
     accept.push(best);
     state_valid.push(valid);
-    state_partial.push(is_partial);
     for (int i in 0 .. ROW) {
         row.push(-2);
         row_skip.push(0);
@@ -174,7 +179,7 @@ int Lexer.start_state(int valid) {
             seeds.push(term_start[term]);
         }
     }
-    int id = dfa_state(closure(seeds), valid, false);
+    int id = dfa_state(closure(seeds), valid);
     starts.set(valid, id);
     return id;
 }
@@ -191,60 +196,53 @@ int Lexer.step(int state, int code_point) {
             return found;
         }
     }
-    List<int> token_targets = [];
-    List<int> skip_targets = [];
-    List<int> hub_token = [];
-    List<int> hub_skip = [];
-    bool has_restart = false;
+    List<int> members = [];
     for (int member in sets[state]) {
-        int member_kind = nfa.kind[member];
-        if (member_kind == GRV_regex.N_RESTART) {
-            has_restart = true;
-        } else if (member_kind == GRV_regex.N_CLASS && nfa.classes.is_member(nfa.arg[member], code_point)) {
-            if (is_skip_state[member] == 0) {
-                token_targets.push(nfa.out1[member]);
-            } else {
-                skip_targets.push(nfa.out1[member]);
+        if (nfa.kind[member] == GRV_regex.N_RESTART) {
+            for (int start in hub_of(state_valid[state])) {
+                members.push(start);
             }
+        } else {
+            members.push(member);
         }
     }
-    if (has_restart && (accept[state] < 0 || lang.symbol_prec[accept[state]] <= 0)) {
-        for (int member in hub_of(state_valid[state], false)) {
-            if (nfa.kind[member] == GRV_regex.N_CLASS && nfa.classes.is_member(nfa.arg[member], code_point)) {
-                if (is_skip_state[member] == 0) {
-                    hub_token.push(nfa.out1[member]);
-                } else {
-                    hub_skip.push(nfa.out1[member]);
-                }
-            }
-        }
-        if (!state_partial[state] || (hub_token.size() > 0 && hub_skip.size() > 0)) {
-            for (int target in hub_token) {
-                token_targets.push(target);
-            }
-            for (int target in hub_skip) {
-                skip_targets.push(target);
-            }
-        } else if (accept[state] >= 0) {
-            // after a character that began a token, a token of higher precedence than the one accepted may still start
-            for (int member in hub_of(state_valid[state], false)) {
-                if (nfa.kind[member] == GRV_regex.N_CLASS && is_skip_state[member] == 0 && nfa.classes.is_member(nfa.arg[member], code_point) && nfa_owner[member] >= 0 && lang.symbol_prec[nfa_owner[member]] > lang.symbol_prec[accept[state]]) {
-                    token_targets.push(nfa.out1[member]);
-                }
-            }
-        }
-    }
-    bool is_all_skip = token_targets.size() == 0;
+    int accepted = accept[state];
     List<int> targets = [];
-    for (int target in token_targets) {
-        targets.push(target);
+    int prec = LOWEST;
+    bool is_all_skip = true;
+    bool can_skip = false;
+    bool can_accepted_go_on = false;
+    for (int member in members) {
+        if (nfa.kind[member] != GRV_regex.N_CLASS) {
+            continue;
+        }
+        bool is_skip = is_skip_state[member] == 1;
+        can_skip = can_skip || is_skip;
+        if (!nfa.classes.is_member(nfa.arg[member], code_point)) {
+            continue;
+        }
+        targets.push(nfa.out1[member]);
+        int member_prec = 0;
+        if (is_skip) {
+            // every non-immediate token has whitespace before it, the accepted one too
+            can_accepted_go_on = can_accepted_go_on || (accepted >= 0 && !lang.has_flag(accepted, GRV_lang.F_IMMEDIATE));
+        } else {
+            is_all_skip = false;
+            member_prec = lang.symbol_prec[nfa_owner[member]];
+            can_accepted_go_on = can_accepted_go_on || nfa_owner[member] == accepted;
+        }
+        if (member_prec > prec) {
+            prec = member_prec;
+        }
     }
-    for (int target in skip_targets) {
-        targets.push(target);
+    bool is_taken = targets.size() > 0;
+    if (is_taken && accepted >= 0) {
+        int accepted_prec = lang.symbol_prec[accepted];
+        is_taken = prec > accepted_prec || (prec == accepted_prec && !is_all_skip && (!can_skip || can_accepted_go_on));
     }
     int next = -1;
-    if (targets.size() > 0 && !(is_all_skip && accept[state] >= 0)) {
-        next = dfa_state(closure(targets), state_valid[state], !is_all_skip);
+    if (is_taken) {
+        next = dfa_state(closure(targets), state_valid[state]);
     }
     if (code_point < ROW) {
         row[state * ROW + code_point] = next;
@@ -322,6 +320,10 @@ bool Lexer.can_scan_external(str text, int from, int valid) {
                 return false;
             }
             token_term = lang.external_base + index;
+            if (lang.external_terminal[index] >= 0) {
+                // a token the grammar also writes inline (bash's `<<`) is that terminal, whoever found it
+                token_term = lang.external_terminal[index];
+            }
             token_start = reader.token_start;
             token_end = reader.token_end();
             // as tree-sitter's ts_lexer_finish: a token that ends before the padding was skipped starts at its end
@@ -396,10 +398,13 @@ pub void Lexer.scan(str text, int from, int valid) {
     int size = text.size();
     int state = start_state(valid);
     int token_from = from;
-    int best = -1;
+    // a token that matches the empty string (Lua's comment content after `--`) is accepted at the start
+    int best = accept[state];
+    if (best >= 0 && lang.has_flag(best, GRV_lang.F_EXTRA)) {
+        best = -1;
+    }
     int best_end = from;
     int cursor = from;
-    bool is_started = false;
     int examined = from;
     while (cursor < size) {
         int unit = decode(text, cursor);
@@ -408,32 +413,25 @@ pub void Lexer.scan(str text, int from, int valid) {
         if (next < 0) {
             break;
         }
-        if (!is_started && is_skip_step(state, unit / 8)) {
+        if (is_skip_step(state, unit / 8)) {
             token_from = cursor + unit % 8;
-        } else {
-            is_started = true;
         }
         cursor = cursor + unit % 8;
         state = next;
-        int here = accept[state];
-        if (here >= 0 && (best < 0 || lang.symbol_prec[here] >= lang.symbol_prec[best])) {
-            best = here;
+        if (accept[state] >= 0) {
+            best = accept[state];
             best_end = cursor;
         }
     }
     token_examined = examined;
-    int empty_term = accept[start_state(valid)];
-    if (best < 0 && empty_term >= 0 && !lang.has_flag(empty_term, GRV_lang.F_EXTRA)) {
-        // a token that matches the empty string (Lua's comment content after `--`) is a token of no width
-        token_term = empty_term;
-        token_start = from;
-        token_end = from;
-        return;
-    }
     if (best >= 0) {
         token_term = best;
         token_start = token_from;
         token_end = best_end;
+        if (token_start > token_end) {
+            // padding was skipped after the end of the token, as in can_scan_external
+            token_start = token_end;
+        }
     } else if (token_from >= size) {
         token_term = 0;
         token_start = size;

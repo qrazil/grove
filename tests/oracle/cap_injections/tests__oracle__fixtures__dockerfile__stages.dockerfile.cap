@@ -1,0 +1,4 @@
+@@ dockerfile tests/oracle/fixtures/dockerfile/stages.dockerfile
+injection.content 5 4 5 38
+injection.content 6 4 6 29
+injection.content 7 4 7 18

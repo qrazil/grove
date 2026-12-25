@@ -1,0 +1,27 @@
+@@ ini tests/oracle/fixtures/ini/basic.ini
+(document	0-142
+  (comment	0-19
+    (text	1-18))
+  (section	19-96
+    (section_name	19-28
+      (text	20-26))
+    (setting	28-45
+      (setting_name	28-32)
+      (setting_value	34-44))
+    (setting	45-55
+      (setting_name	45-49)
+      (setting_value	50-54))
+    (setting	55-63
+      (setting_name	55-60))
+    (setting	63-96
+      (setting_name	63-67)
+      (setting_value	69-95)))
+  (section	97-142
+    (section_name	97-106
+      (text	98-104))
+    (setting	106-126
+      (setting_name	106-110)
+      (setting_value	112-125))
+    (setting	126-142
+      (setting_name	126-137)
+      (setting_value	139-141))))

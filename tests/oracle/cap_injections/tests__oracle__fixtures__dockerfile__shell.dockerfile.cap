@@ -1,0 +1,6 @@
+@@ dockerfile tests/oracle/fixtures/dockerfile/shell.dockerfile
+injection.content 1 4 1 14
+injection.content 2 4 2 23
+injection.content 3 8 3 27
+injection.content 4 4 4 8
+injection.content 7 11 7 22

@@ -233,6 +233,12 @@ int Lang.wrapped_string(int core) {
     return -1;
 }
 
+// is `rule` a hidden rule whose body is just a string
+bool Lang.is_hidden_string(int rule) {
+    int core = token_core(grammar.rule_body[rule]);
+    return core >= 0 && grammar.rule_name[rule].starts_with("_") && (grammar.kind[core] == GRV_grammar.STRING || wrapped_string(core) >= 0);
+}
+
 int Lang.terminal(int outer, int core, str rule_name) {
     int type_kind = grammar.kind[core];
     str token_key = key(core);
@@ -506,7 +512,7 @@ pub Lang build(GRV_grammar.Grammar grammar) {
     }
     // terminals, in rule order; a rule that is a bare token names its terminal
     for (int rule in 0 .. rules) {
-        if (lang.token_core(grammar.rule_body[rule]) < 0) {
+        if (lang.token_core(grammar.rule_body[rule]) < 0 || lang.is_hidden_string(rule)) {
             lang.note_anonymous(grammar.rule_body[rule]);
         }
     }
@@ -518,7 +524,9 @@ pub Lang build(GRV_grammar.Grammar grammar) {
         int core = lang.token_core(body);
         /* A rule that is just a token is that token's terminal, named by the rule, unless the token is
          * also written inline somewhere (Lua's `empty_statement: ';'` and the `;` between table fields):
-         * then the terminal is the anonymous one and the rule is a node around it. */
+         * then the terminal is the anonymous one and the rule is a node around it. The same holds for a
+         * hidden rule that is just a string (Rust's `_inner_line_doc_comment_marker: '!'`, seen through
+         * its alias as a node with a child `!`). */
         if (core >= 0 && !lang.is_inlined[rule] && !lang.anonymous_keys.contains(lang.key(core)) && !lang.has_terminal(core)) {
             lang.rule_symbol.push(lang.terminal(body, core, grammar.rule_name[rule]));
         } else {
@@ -589,7 +597,11 @@ pub Lang build(GRV_grammar.Grammar grammar) {
     lang.add_production(lang.accept_symbol, [0, lang.rule_symbol[0], -1, -1, 0, 0]);
     // extras
     for (int extra in grammar.extras) {
+        // an alias around a token (make's line continuation) names nothing: padding has no node
         int core = lang.token_core(extra);
+        if (grammar.kind[extra] == GRV_grammar.ALIAS) {
+            core = lang.token_core(grammar.first[extra]);
+        }
         int symbol = -1;
         if (core >= 0) {
             symbol = lang.terminal(extra, core, "");
@@ -598,6 +610,9 @@ pub Lang build(GRV_grammar.Grammar grammar) {
             }
         } else if (grammar.kind[extra] == GRV_grammar.SYMBOL && grammar.arg[extra] >= 0) {
             symbol = lang.rule_symbol[grammar.arg[extra]];
+        } else if (grammar.kind[extra] == GRV_grammar.SYMBOL) {
+            // an external token (YAML's comment)
+            symbol = lang.external_base - grammar.arg[extra] - 1;
         }
         if (symbol < 0) {
             lang.fail("an extra that is neither a token nor a rule");
