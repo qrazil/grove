@@ -1568,6 +1568,19 @@ the Rust enum) was tried and removed: it fixed the arrow classes by accident and
 cases. TypeScript, Kotlin and the other LALR-fallback grammars still show their old extra classes; they
 are compared against LALR tables, which have spurious forks of their own.
 
+**Superseded.** The rules inferred here and in section 16.2 point 4 (a listed rule's named precedence, a name above every integer, a
+shift taking the precedence of the step after the dot) are replaced by tree-sitter's own procedure
+(`Gen.resolve`, `Gen.compare_precedence`):
+
+- the precedence of an item is that of the step *before* its dot; an item with the dot at the start has none;
+- each side of a comparison is a precedence *and* the rules it comes from. Two numbers compare as numbers.
+  Otherwise the first `precedences` list that has an entry for each side, a name or a rule, decides; a
+  name and a number that no list relates are equal;
+- a shift can come from several kernel items. It wins if some of them are above the reduction and none below,
+  loses in the opposite case; if all are equal, the associativity of the reductions decides, if they agree;
+- when productions are flattened, the last step of a `PREC` that is followed by something has the precedence around
+  the `PREC`, and inlining a rule gives the reference's precedence to the last step only.
+
 ### 19.3 The narrower conflict mask: tried, not kept
 
 Restricting the LR(1) split to terminals whose conflicting states carry a precedence, an associativity or a
