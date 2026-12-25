@@ -585,6 +585,11 @@ int Gen.compare_precedence(int left, int right) {
     return -1;
 }
 
+// is this the `aux -> aux aux` of a repeat? (a tie on `aux -> x` is a real conflict between two rules)
+bool Gen.is_repeat_join(int prod) {
+    return lang.has_flag(lang.prod_lhs[prod], GRV_lang.F_AUX) && lang.prod_length[prod] == 2 && lang.step_symbol[lang.prod_start[prod]] == lang.prod_lhs[prod];
+}
+
 // the actions that survive for one lookahead, as packed action ints
 List<int> Gen.resolve(int shift_to, int shift_prec, List<int> reduces) {
     List<int> alive = [];
@@ -630,7 +635,7 @@ List<int> Gen.resolve(int shift_to, int shift_prec, List<int> reduces) {
                 table.resolved = table.resolved + 1;
             } else {
                 // a repeat's `aux -> aux aux` is ambiguous by construction: reduce, so the stack stays shallow
-                if (lang.has_flag(lang.prod_lhs[prod], GRV_lang.F_AUX)) {
+                if (is_repeat_join(prod)) {
                     is_shift_alive = false;
                     table.repeat_ties = table.repeat_ties + 1;
                 }
