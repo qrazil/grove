@@ -106,3 +106,8 @@ sql	tests/oracle/fixtures/sql/dollar.sql
 sql	tests/oracle/fixtures/sql/queries.sql
 sql	tests/oracle/fixtures/sql/schema.sql
 sql	tests/oracle/fixtures/sql/select.sql
+bash	tests/oracle/fixtures/bash/hello.sh
+bash	tests/oracle/fixtures/bash/heredoc.sh
+bash	tests/oracle/fixtures/bash/expansions.sh
+bash	tests/oracle/fixtures/bash/tests.sh
+bash	tests/oracle/fixtures/bash/control.sh

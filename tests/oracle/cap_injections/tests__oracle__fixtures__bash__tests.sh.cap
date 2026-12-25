@@ -1,0 +1,5 @@
+@@ bash tests/oracle/fixtures/bash/tests.sh
+injection.content 0 0 0 19
+injection.content 3 17 3 32
+injection.content 9 9 9 19
+injection.content 10 13 10 25
