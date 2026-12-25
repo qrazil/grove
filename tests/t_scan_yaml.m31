@@ -1,0 +1,79 @@
+/* The YAML external scanner, driven directly: block tokens and the indent stack, the kinds of plain
+ * scalars, and the saved state. Token indices are the order of the grammar's `externals`. */
+
+import core.GRV_scan;
+import core.GRV_scan_yaml;
+import tests.GRV_check;
+
+const int S_DRS_END = 8;
+const int R_BLK_SEQ_BGN = 10;
+const int B_BLK_SEQ_BGN = 12;
+const int R_BLK_IMP_BGN = 19;
+const int R_BLK_LIT_BGN = 20;
+const int BR_BLK_STR_CTN = 24;
+const int R_SGL_PLN_INT_BLK = 75;
+const int R_SGL_PLN_STR_BLK = 85;
+const int BR_SGL_PLN_STR_BLK = 86;
+const int BR_MTL_PLN_STR_BLK = 91;
+const int BLOCK_END = 105;
+const int COMMENT = 106;
+
+GRV_check.Check check = GRV_check.Check();
+
+List<bool> valid_of(List<int> wanted) {
+    List<bool> flags = [];
+    for (int index in 0 .. 108) {
+        flags.push(wanted.contains(index));
+    }
+    return flags;
+}
+
+// scan from `from`: "token start end"
+str run(GRV_scan.Scanner scanner, str text, int from, List<int> wanted) {
+    GRV_scan.ScanLexer lexer = GRV_scan.ScanLexer(text);
+    lexer.position = from;
+    lexer.token_start = from;
+    lexer.farthest = from;
+    int index = scanner.scan(lexer, valid_of(wanted));
+    if (index < 0) {
+        return "none";
+    }
+    // as GRV_lexer does: a token that ends before the padding starts where it ends
+    int start = lexer.token_start;
+    if (lexer.token_end() < start) {
+        start = lexer.token_end();
+    }
+    return str(index) + " " + str(start) + " " + str(lexer.token_end());
+}
+
+GRV_scan.Scanner scanner = GRV_scan_yaml.YamlScanner();
+bytes initial = scanner.save();
+List<int> plain = [R_SGL_PLN_STR_BLK, BR_SGL_PLN_STR_BLK, BR_MTL_PLN_STR_BLK];
+// a mapping, a sequence in it, and the way back out
+str text = "key:\n  - 12 # c\nnext: |\n  a b\n";
+check.eq_str("the key is a string", run(scanner, text, 0, plain), "85 0 3");
+check.eq_str("the colon opens the mapping", run(scanner, text, 3, [R_BLK_IMP_BGN]), "19 3 4");
+bytes in_mapping = scanner.save();
+check.eq_str("a deeper dash", run(scanner, text, 4, [R_BLK_SEQ_BGN, 11, B_BLK_SEQ_BGN]), "11 7 8");
+check.eq_str("digits are an integer", run(scanner, text, 8, plain), str(R_SGL_PLN_INT_BLK) + " 9 11");
+check.eq_str("a comment", run(scanner, text, 11, [BLOCK_END, COMMENT, B_BLK_SEQ_BGN]), "106 12 15");
+check.eq_str("the sequence ends, taking no text", run(scanner, text, 15, [BLOCK_END, B_BLK_SEQ_BGN]), "105 15 15");
+check.eq_str("the mapping does not", run(scanner, text, 15, [BLOCK_END]), "none");
+// a block string
+scanner.restore(in_mapping);
+check.eq_str("a literal begins", run(scanner, text, 21, [R_BLK_LIT_BGN]), "20 22 23");
+check.eq_str("one line of it", run(scanner, text, 23, [BR_BLK_STR_CTN, BLOCK_END]), "24 26 29");
+check.eq_str("the end of the text closes it", run(scanner, text, 29, [BR_BLK_STR_CTN, BLOCK_END]), "105 30 30");
+// document marks
+scanner.restore([]);
+check.eq_str("a document mark", run(scanner, "--- x", 0, [S_DRS_END]), "8 0 3");
+// the state: rows are relative, so the same place further down is the same state
+GRV_scan.Scanner other = GRV_scan_yaml.YamlScanner();
+other.restore(in_mapping);
+check.eq_str("save and restore", other.save().hex(), in_mapping.hex());
+other.restore([]);
+check.eq_str("the empty state is the initial one", other.save().hex(), initial.hex());
+run(other, "\n\n\nkey:", 0, [R_SGL_PLN_STR_BLK, 87, BR_SGL_PLN_STR_BLK]);
+run(other, "\n\n\nkey:", 6, [R_BLK_IMP_BGN]);
+check.eq_str("the row does not enter the state", other.save().hex(), in_mapping.hex());
+check.finish();

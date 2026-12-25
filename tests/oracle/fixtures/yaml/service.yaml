@@ -1,0 +1,24 @@
+# a service description
+name: web-gateway
+version: 1.4
+replicas: 3
+enabled: true
+owner: null
+ratio: 6.25e-1
+mask: 0x1F
+ports:
+  - 80
+  - 443
+  - name: admin
+    port: 9000 # only inside
+    public: False
+labels:
+  tier: front
+  "quoted key": 'it''s quoted'
+  empty:
+limits: {cpu: 2, memory: 512, ready: ~}
+steps:
+- build
+- test
+-   - nested
+    - list

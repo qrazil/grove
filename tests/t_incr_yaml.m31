@@ -1,0 +1,61 @@
+/* Incremental reparse of YAML: after an edit in the middle of a fixture, and after undoing it, reusing
+ * the old tree gives exactly the tree a parse from scratch gives, and reads fewer tokens. */
+
+import core.GRV_edit;
+import core.GRV_glr;
+import core.GRV_grammar;
+import core.GRV_lang;
+import core.GRV_lexer;
+import core.GRV_lr;
+import core.GRV_tree;
+import io;
+import tests.GRV_check;
+
+GRV_check.Check check = GRV_check.Check();
+
+str read_or_empty(str path) {
+    match (io.read(path)) {
+        case Ok(str text): {
+            return text;
+        }
+        case Err(io.Error failure): {
+            return "";
+        }
+    }
+}
+
+// replace [start, start + removed) of `before` by `added`, reparse, compare with a fresh parse; the new text
+str edit(GRV_check.Check check, GRV_lexer.Lexer lexer, GRV_tree.Tree tree, str name, str before, int start, int removed, str added) {
+    str after = before.substr(0, start) + added + before.substr(start + removed, before.size());
+    GRV_edit.apply(tree, start, start + removed, start + added.size());
+    GRV_glr.Parser parser = GRV_glr.begin(lexer, after, Option<GRV_tree.Tree>.Some(tree));
+    parser.has_finished_after(9223372036854775807);
+    GRV_glr.Parser fresh = GRV_glr.begin(lexer, after, Option<GRV_tree.Tree>.None);
+    fresh.has_finished_after(9223372036854775807);
+    check.ok(name + ": the text is valid", !fresh.tree.has_errors());
+    check.eq_str(name + ": the same tree", parser.tree.full(), fresh.tree.full());
+    check.ok(name + ": reads fewer tokens (" + str(parser.lexed_tokens) + " of " + str(fresh.lexed_tokens) + ")", parser.lexed_tokens < fresh.lexed_tokens);
+    return after;
+}
+
+match (GRV_grammar.load(read_or_empty("tests/data/yaml/grammar.json"))) {
+    case Err(str reason): {
+        check.ok("load the grammar", false);
+    }
+    case Ok(GRV_grammar.Grammar grammar): {
+        GRV_lexer.Lexer lexer = GRV_lexer.make(GRV_lr.build(GRV_lang.build(grammar)));
+        str source = read_or_empty("tests/oracle/fixtures/yaml/service.yaml");
+        GRV_tree.Tree tree = GRV_glr.parse(lexer, source);
+        int digits = source.index_of("443").or(0);
+        str text = edit(check, lexer, tree, "a digit", source, digits, 0, "1");
+        text = edit(check, lexer, tree, "undone", text, digits, 1, "");
+        check.eq_str("back to the source", text, source);
+        int line = source.index_of("enabled").or(0);
+        text = edit(check, lexer, tree, "a new line", text, line, 0, "extra: [a, b]\n");
+        text = edit(check, lexer, tree, "the line gone", text, line, 14, "");
+        int dash = source.index_of("  - name").or(0);
+        text = edit(check, lexer, tree, "a deeper item", text, dash, 0, "  - |\n    text\n");
+        text = edit(check, lexer, tree, "a plain scalar over two lines", text, 0, 0, "first: one\n  two\n");
+    }
+}
+check.finish();

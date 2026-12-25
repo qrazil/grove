@@ -1,0 +1,1403 @@
+/* YAML's external scanner (tree-sitter-grammars/tree-sitter-yaml, src/scanner.c and
+ * src/schema.core.c, commit 1805917414a9a8ba2473717fd69447277a175fae, MIT), rewritten.
+ *
+ * The scanner is the whole lexer: the grammar has no token of its own. Every external token comes in up
+ * to three variants for where it stands: `R` on the line the previous token ended on, `BR` on a later
+ * line and indented deeper than the current block, `B` on a later line at exactly the block's indentation.
+ * BLOCK_END (`BL` there) is an empty token that closes a block. A plain scalar runs through a small automaton (the core
+ * schema) that tells null, boolean, integer and float from string.
+ *
+ * The state: where the last token ended, where the first token of the current line that can be an implicit
+ * key stands (`imp_row`, `imp_column`, `is_imp_tab`), and the stack of blocks (kind and indentation).
+ * The original saves absolute rows. Rows are only ever compared with each other, so here the row of the
+ * last token is always saved as 0 and `imp_row` as "that same row" or "an earlier one": equal states
+ * then stay equal when lines are inserted above, which lets old subtrees be reused after such an edit.
+ *
+ * One more difference: where nothing matches outside error recovery the original claims an empty
+ * end-of-stream token, which is a syntax error in the parser; here that is simply no token.
+ *
+ * Token indices are the order of the grammar's `externals`. The five plain scalar kinds (null, boolean,
+ * integer, float, string) follow each other in groups of five from R_SGL_PLN_NUL_BLK, each group in the
+ * order R, BR, B in a block, R, BR in a flow collection. */
+
+import core.GRV_scan;
+
+const int END_OF_FILE = 0;
+const int S_DIRECTIVE_YML_BGN = 1;
+const int R_DIRECTIVE_YML_VER = 2;
+const int S_DIRECTIVE_TAG_BGN = 3;
+const int R_DIRECTIVE_TAG_HDL = 4;
+const int R_DIRECTIVE_TAG_PFX = 5;
+const int S_DIRECTIVE_RSV_BGN = 6;
+const int R_DIRECTIVE_RSV_PRM = 7;
+const int S_DRS_END = 8;
+const int S_DOC_END = 9;
+const int R_BLK_SEQ_BGN = 10;
+const int BR_BLK_SEQ_BGN = 11;
+const int B_BLK_SEQ_BGN = 12;
+const int R_BLK_KEY_BGN = 13;
+const int BR_BLK_KEY_BGN = 14;
+const int B_BLK_KEY_BGN = 15;
+const int R_BLK_VALUE_BGN = 16;
+const int BR_BLK_VALUE_BGN = 17;
+const int B_BLK_VALUE_BGN = 18;
+const int R_BLK_IMP_BGN = 19;
+const int R_BLK_LIT_BGN = 20;
+const int BR_BLK_LIT_BGN = 21;
+const int R_BLK_FLD_BGN = 22;
+const int BR_BLK_FLD_BGN = 23;
+const int BR_BLK_STR_CTN = 24;
+const int R_FLW_SEQ_BGN = 25;
+const int BR_FLW_SEQ_BGN = 26;
+const int B_FLW_SEQ_BGN = 27;
+const int R_FLW_SEQ_END = 28;
+const int BR_FLW_SEQ_END = 29;
+const int B_FLW_SEQ_END = 30;
+const int R_FLW_MAP_BGN = 31;
+const int BR_FLW_MAP_BGN = 32;
+const int B_FLW_MAP_BGN = 33;
+const int R_FLW_MAP_END = 34;
+const int BR_FLW_MAP_END = 35;
+const int B_FLW_MAP_END = 36;
+const int R_FLW_SEP_BGN = 37;
+const int BR_FLW_SEP_BGN = 38;
+const int R_FLW_KEY_BGN = 39;
+const int BR_FLW_KEY_BGN = 40;
+const int R_FLW_JSV_BGN = 41;
+const int BR_FLW_JSV_BGN = 42;
+const int R_FLW_NJV_BGN = 43;
+const int BR_FLW_NJV_BGN = 44;
+const int R_DQT_STR_BGN = 45;
+const int BR_DQT_STR_BGN = 46;
+const int B_DQT_STR_BGN = 47;
+const int R_DQT_STR_CTN = 48;
+const int BR_DQT_STR_CTN = 49;
+const int R_DQT_ESC_NWL = 50;
+const int BR_DQT_ESC_NWL = 51;
+const int R_DQT_ESC_SEQ = 52;
+const int BR_DQT_ESC_SEQ = 53;
+const int R_DQT_STR_END = 54;
+const int BR_DQT_STR_END = 55;
+const int R_SQT_STR_BGN = 56;
+const int BR_SQT_STR_BGN = 57;
+const int B_SQT_STR_BGN = 58;
+const int R_SQT_STR_CTN = 59;
+const int BR_SQT_STR_CTN = 60;
+const int R_SQT_ESC_SQT = 61;
+const int BR_SQT_ESC_SQT = 62;
+const int R_SQT_STR_END = 63;
+const int BR_SQT_STR_END = 64;
+const int R_SGL_PLN_NUL_BLK = 65;
+const int R_SGL_PLN_STR_BLK = 85;
+const int BR_SGL_PLN_STR_BLK = 86;
+const int B_SGL_PLN_STR_BLK = 87;
+const int R_SGL_PLN_STR_FLW = 88;
+const int BR_SGL_PLN_STR_FLW = 89;
+const int R_MTL_PLN_STR_BLK = 90;
+const int BR_MTL_PLN_STR_BLK = 91;
+const int R_MTL_PLN_STR_FLW = 92;
+const int BR_MTL_PLN_STR_FLW = 93;
+const int R_TAG = 94;
+const int BR_TAG = 95;
+const int B_TAG = 96;
+const int R_ACR_BGN = 97;
+const int BR_ACR_BGN = 98;
+const int B_ACR_BGN = 99;
+const int R_ACR_CTN = 100;
+const int R_ALS_BGN = 101;
+const int BR_ALS_BGN = 102;
+const int B_ALS_BGN = 103;
+const int R_ALS_CTN = 104;
+const int BLOCK_END = 105;
+const int COMMENT = 106;
+const int SCHEMA_FROZEN = -1;
+const int KIND_NULL = 0;
+const int KIND_BOOL = 1;
+const int KIND_INT = 2;
+const int KIND_FLOAT = 3;
+const int KIND_STR = 4;
+const int SCAN_SUCCESS = 1;
+const int SCAN_STOP = 0;
+const int SCAN_FAIL = -1;
+const int IND_ROOT = 'r';
+const int IND_MAP = 'm';
+const int IND_SEQ = 'q';
+const int IND_STR = 's';
+const int AT_NOWHERE = 0;
+const int AT_R = 1;
+const int AT_BR = 2;
+const int AT_B = 3;
+
+pub type YamlScanner {
+    int row = 0;
+    int column = 0;
+    int imp_row = -1;
+    int imp_column = -1;
+    bool is_imp_tab = false;
+    // the open blocks, outermost first; the first entry is the document itself
+    List<int> indent_kinds = [IND_ROOT];
+    List<int> indents = [-1];
+    // the rest only lives during one scan
+    int end_row = 0;
+    int end_column = 0;
+    int now_row = 0;
+    int now_column = 0;
+    int now_char = 0;
+    int schema_state = 0;
+    int schema_kind = KIND_STR;
+    int place = AT_NOWHERE;
+}
+
+pub bytes YamlScanner.save() {
+    bytes out = [];
+    put_number(out, column);
+    int flags = 0;
+    if (imp_row == row) {
+        flags = 1;
+    }
+    if (is_imp_tab) {
+        flags = flags + 2;
+    }
+    out.push(flags);
+    put_number(out, imp_column + 1);
+    for (int index in 1 .. indents.size()) {
+        if (out.size() + 3 > 1024) {
+            break;
+        }
+        out.push(indent_kinds[index]);
+        put_number(out, indents[index] + 1);
+    }
+    return out;
+}
+
+pub void YamlScanner.restore(bytes state) {
+    row = 0;
+    column = 0;
+    imp_row = -1;
+    imp_column = -1;
+    is_imp_tab = false;
+    indent_kinds = [IND_ROOT];
+    indents = [-1];
+    if (state.size() < 5) {
+        return;
+    }
+    column = state[0] * 256 + state[1];
+    if (state[2] % 2 == 1) {
+        imp_row = 0;
+    }
+    is_imp_tab = state[2] >= 2;
+    imp_column = state[3] * 256 + state[4] - 1;
+    int cursor = 5;
+    while (cursor + 2 < state.size()) {
+        indent_kinds.push(state[cursor]);
+        indents.push(state[cursor + 1] * 256 + state[cursor + 2] - 1);
+        cursor = cursor + 3;
+    }
+}
+
+void YamlScanner.advance(GRV_scan.ScanLexer lexer) {
+    now_column = now_column + 1;
+    now_char = lexer.lookahead();
+    lexer.advance(false);
+}
+
+void YamlScanner.advance_newline(GRV_scan.ScanLexer lexer) {
+    now_row = now_row + 1;
+    now_column = 0;
+    now_char = lexer.lookahead();
+    lexer.advance(false);
+}
+
+void YamlScanner.skip(GRV_scan.ScanLexer lexer) {
+    now_column = now_column + 1;
+    now_char = lexer.lookahead();
+    lexer.advance(true);
+}
+
+void YamlScanner.skip_newline(GRV_scan.ScanLexer lexer) {
+    now_row = now_row + 1;
+    now_column = 0;
+    now_char = lexer.lookahead();
+    lexer.advance(true);
+}
+
+void YamlScanner.mark_end(GRV_scan.ScanLexer lexer) {
+    end_row = now_row;
+    end_column = now_column;
+    lexer.mark_end();
+}
+
+// the token is `symbol` and ends at the last mark
+int YamlScanner.accept(int symbol) {
+    row = end_row;
+    column = end_column;
+    return symbol;
+}
+
+int YamlScanner.accept_here(GRV_scan.ScanLexer lexer, int symbol) {
+    mark_end(lexer);
+    return accept(symbol);
+}
+
+// the token `symbol` is the next character
+int YamlScanner.accept_char(GRV_scan.ScanLexer lexer, int symbol) {
+    advance(lexer);
+    return accept_here(lexer, symbol);
+}
+
+void YamlScanner.push_indent(int kind, int width) {
+    indents.push(width);
+    indent_kinds.push(kind);
+}
+
+// close the innermost block with a BLOCK_END token; -1 if none is open (after an error)
+int YamlScanner.close_block() {
+    if (indents.size() == 1) {
+        return -1;
+    }
+    indents.pop();
+    indent_kinds.pop();
+    return accept(BLOCK_END);
+}
+
+// the variant of a token for where the scanner is (-1: it has none), if it is valid; -1 otherwise
+int YamlScanner.variant(List<bool> valid, int on_row, int deeper, int same) {
+    int symbol = -1;
+    if (place == AT_R) {
+        symbol = on_row;
+    } else if (place == AT_BR) {
+        symbol = deeper;
+    } else if (place == AT_B) {
+        symbol = same;
+    }
+    if (symbol >= 0 && valid[symbol]) {
+        return symbol;
+    }
+    return -1;
+}
+
+// remember the first token of a line that can start an implicit key
+void YamlScanner.note_implicit_key(int begin_row, int begin_column, bool has_tab_indent) {
+    if (imp_row != begin_row) {
+        imp_row = begin_row;
+        imp_column = begin_column;
+        is_imp_tab = has_tab_indent;
+    }
+}
+
+int YamlScanner.scan_uri_escape(GRV_scan.ScanLexer lexer) {
+    if (lexer.lookahead() != '%') {
+        return SCAN_STOP;
+    }
+    mark_end(lexer);
+    advance(lexer);
+    if (!is_ns_hex_digit(lexer.lookahead())) {
+        return SCAN_FAIL;
+    }
+    advance(lexer);
+    if (!is_ns_hex_digit(lexer.lookahead())) {
+        return SCAN_FAIL;
+    }
+    advance(lexer);
+    return SCAN_SUCCESS;
+}
+
+int YamlScanner.scan_uri_char(GRV_scan.ScanLexer lexer) {
+    if (is_ns_uri_char(lexer.lookahead())) {
+        advance(lexer);
+        return SCAN_SUCCESS;
+    }
+    return scan_uri_escape(lexer);
+}
+
+int YamlScanner.scan_tag_char(GRV_scan.ScanLexer lexer) {
+    if (is_ns_tag_char(lexer.lookahead())) {
+        advance(lexer);
+        return SCAN_SUCCESS;
+    }
+    return scan_uri_escape(lexer);
+}
+
+// advance over `word` as far as the text agrees with it
+bool YamlScanner.did_consume(GRV_scan.ScanLexer lexer, List<int> word) {
+    for (int letter in word) {
+        if (lexer.lookahead() != letter) {
+            return false;
+        }
+        advance(lexer);
+    }
+    return true;
+}
+
+int YamlScanner.scan_directive_begin(GRV_scan.ScanLexer lexer) {
+    advance(lexer);
+    if (lexer.lookahead() == 'Y') {
+        if (did_consume(lexer, ['Y', 'A', 'M', 'L']) && is_white(lexer.lookahead())) {
+            return accept_here(lexer, S_DIRECTIVE_YML_BGN);
+        }
+    } else if (lexer.lookahead() == 'T') {
+        if (did_consume(lexer, ['T', 'A', 'G']) && is_white(lexer.lookahead())) {
+            return accept_here(lexer, S_DIRECTIVE_TAG_BGN);
+        }
+    }
+    while (is_ns_char(lexer.lookahead())) {
+        advance(lexer);
+    }
+    if (now_column > 1 && is_white(lexer.lookahead())) {
+        return accept_here(lexer, S_DIRECTIVE_RSV_BGN);
+    }
+    return -1;
+}
+
+int YamlScanner.count_digits(GRV_scan.ScanLexer lexer) {
+    int count = 0;
+    while (is_ns_dec_digit(lexer.lookahead())) {
+        advance(lexer);
+        count = count + 1;
+    }
+    return count;
+}
+
+int YamlScanner.scan_yaml_version(GRV_scan.ScanLexer lexer) {
+    int major_digits = count_digits(lexer);
+    if (lexer.lookahead() != '.') {
+        return -1;
+    }
+    advance(lexer);
+    int minor_digits = count_digits(lexer);
+    if (major_digits == 0 || minor_digits == 0) {
+        return -1;
+    }
+    return accept_here(lexer, R_DIRECTIVE_YML_VER);
+}
+
+// the rest of a tag handle after its first `!`
+bool YamlScanner.is_tag_handle_tail(GRV_scan.ScanLexer lexer) {
+    if (lexer.lookahead() == '!') {
+        advance(lexer);
+        return true;
+    }
+    int count = 0;
+    while (is_ns_word_char(lexer.lookahead())) {
+        advance(lexer);
+        count = count + 1;
+    }
+    if (count == 0) {
+        return true;
+    }
+    if (lexer.lookahead() == '!') {
+        advance(lexer);
+        return true;
+    }
+    return false;
+}
+
+int YamlScanner.scan_directive_tag_handle(GRV_scan.ScanLexer lexer) {
+    if (lexer.lookahead() == '!') {
+        advance(lexer);
+        if (is_tag_handle_tail(lexer)) {
+            return accept_here(lexer, R_DIRECTIVE_TAG_HDL);
+        }
+    }
+    return -1;
+}
+
+int YamlScanner.scan_directive_tag_prefix(GRV_scan.ScanLexer lexer) {
+    if (lexer.lookahead() == '!') {
+        advance(lexer);
+    } else if (scan_tag_char(lexer) != SCAN_SUCCESS) {
+        return -1;
+    }
+    int outcome = SCAN_SUCCESS;
+    while (outcome == SCAN_SUCCESS) {
+        outcome = scan_uri_char(lexer);
+    }
+    if (outcome == SCAN_STOP) {
+        mark_end(lexer);
+    }
+    return accept(R_DIRECTIVE_TAG_PFX);
+}
+
+int YamlScanner.scan_directive_parameter(GRV_scan.ScanLexer lexer) {
+    if (!is_ns_char(lexer.lookahead())) {
+        return -1;
+    }
+    while (is_ns_char(lexer.lookahead())) {
+        advance(lexer);
+    }
+    return accept_here(lexer, R_DIRECTIVE_RSV_PRM);
+}
+
+int YamlScanner.scan_tag(GRV_scan.ScanLexer lexer, int symbol) {
+    advance(lexer);
+    if (is_white(lexer.lookahead())) {
+        return accept_here(lexer, symbol);
+    }
+    if (lexer.lookahead() == '<') {
+        advance(lexer);
+        if (scan_uri_char(lexer) != SCAN_SUCCESS) {
+            return -1;
+        }
+        int inside = SCAN_SUCCESS;
+        while (inside == SCAN_SUCCESS) {
+            inside = scan_uri_char(lexer);
+        }
+        if (inside == SCAN_STOP && lexer.lookahead() == '>') {
+            return accept_char(lexer, symbol);
+        }
+        return -1;
+    }
+    if (is_tag_handle_tail(lexer) && scan_tag_char(lexer) != SCAN_SUCCESS) {
+        return -1;
+    }
+    int outcome = SCAN_SUCCESS;
+    while (outcome == SCAN_SUCCESS) {
+        outcome = scan_tag_char(lexer);
+    }
+    if (outcome == SCAN_STOP) {
+        mark_end(lexer);
+    }
+    return accept(symbol);
+}
+
+// the `&` or `*` before a name
+int YamlScanner.scan_name_begin(GRV_scan.ScanLexer lexer, int symbol) {
+    advance(lexer);
+    if (!is_ns_anchor_char(lexer.lookahead())) {
+        return -1;
+    }
+    return accept_here(lexer, symbol);
+}
+
+int YamlScanner.scan_name(GRV_scan.ScanLexer lexer, int symbol) {
+    while (is_ns_anchor_char(lexer.lookahead())) {
+        advance(lexer);
+    }
+    return accept_here(lexer, symbol);
+}
+
+int YamlScanner.scan_escape_sequence(GRV_scan.ScanLexer lexer, int symbol) {
+    int code = lexer.lookahead();
+    int hex_digits = 0;
+    if (code == 'U') {
+        hex_digits = 8;
+    } else if (code == 'u') {
+        hex_digits = 4;
+    } else if (code == 'x') {
+        hex_digits = 2;
+    } else if (!is_simple_escape(code)) {
+        return -1;
+    }
+    advance(lexer);
+    for (int index in 0 .. hex_digits) {
+        if (!is_ns_hex_digit(lexer.lookahead())) {
+            return -1;
+        }
+        advance(lexer);
+    }
+    return accept_here(lexer, symbol);
+}
+
+// `---` or `...` alone at the start of a line; if not, what was read of it stays read
+bool YamlScanner.is_document_mark(GRV_scan.ScanLexer lexer) {
+    int delimiter = lexer.lookahead();
+    if (delimiter != '-' && delimiter != '.') {
+        return false;
+    }
+    advance(lexer);
+    if (lexer.lookahead() == delimiter) {
+        advance(lexer);
+        if (lexer.lookahead() == delimiter) {
+            advance(lexer);
+            if (is_white(lexer.lookahead())) {
+                return true;
+            }
+        }
+    }
+    mark_end(lexer);
+    return false;
+}
+
+// the content of a string in `quote`s, up to the quote, a line end or (in double quotes) a backslash
+int YamlScanner.scan_quoted_content(GRV_scan.ScanLexer lexer, int quote, int symbol) {
+    if (!is_quoted_char(lexer.lookahead(), quote)) {
+        return -1;
+    }
+    if (now_column == 0 && is_document_mark(lexer)) {
+        mark_end(lexer);
+        if (now_char == '-') {
+            return accept(S_DRS_END);
+        }
+        return accept(S_DOC_END);
+    }
+    advance(lexer);
+    while (is_quoted_char(lexer.lookahead(), quote)) {
+        advance(lexer);
+    }
+    return accept_here(lexer, symbol);
+}
+
+// `|` or `>` with its indicators; opens the block with the indentation of its first line
+int YamlScanner.scan_block_string_begin(GRV_scan.ScanLexer lexer, int symbol) {
+    advance(lexer);
+    int current = indents[indents.size() - 1];
+    int width = -1;
+    if (is_ns_dec_digit(lexer.lookahead()) && lexer.lookahead() != '0') {
+        width = lexer.lookahead() - '1';
+        advance(lexer);
+        if (lexer.lookahead() == '+' || lexer.lookahead() == '-') {
+            advance(lexer);
+        }
+    } else if (lexer.lookahead() == '+' || lexer.lookahead() == '-') {
+        advance(lexer);
+        if (is_ns_dec_digit(lexer.lookahead()) && lexer.lookahead() != '0') {
+            width = lexer.lookahead() - '1';
+            advance(lexer);
+        }
+    }
+    if (!is_white(lexer.lookahead())) {
+        return -1;
+    }
+    mark_end(lexer);
+    if (width != -1) {
+        width = width + current;
+    } else {
+        width = current;
+        while (is_blank(lexer.lookahead())) {
+            advance(lexer);
+        }
+        if (lexer.lookahead() == '#') {
+            advance(lexer);
+            while (!is_newline(lexer.lookahead()) && lexer.lookahead() != 0) {
+                advance(lexer);
+            }
+        }
+        if (is_newline(lexer.lookahead())) {
+            advance_newline(lexer);
+        }
+        while (lexer.lookahead() != 0) {
+            if (lexer.lookahead() == ' ') {
+                advance(lexer);
+            } else if (is_newline(lexer.lookahead())) {
+                if (now_column - 1 < width) {
+                    break;
+                }
+                width = now_column - 1;
+                advance_newline(lexer);
+            } else {
+                if (now_column - 1 > width) {
+                    width = now_column - 1;
+                }
+                break;
+            }
+        }
+    }
+    push_indent(IND_STR, width);
+    return accept(symbol);
+}
+
+// one line of a block string
+int YamlScanner.scan_block_string_content(GRV_scan.ScanLexer lexer, int symbol) {
+    if (!is_ns_char(lexer.lookahead())) {
+        return -1;
+    }
+    if (now_column == 0 && is_document_mark(lexer)) {
+        return close_block();
+    }
+    advance(lexer);
+    mark_end(lexer);
+    while (true) {
+        if (is_ns_char(lexer.lookahead())) {
+            while (is_ns_char(lexer.lookahead())) {
+                advance(lexer);
+            }
+            mark_end(lexer);
+        }
+        if (!is_blank(lexer.lookahead())) {
+            break;
+        }
+        while (is_blank(lexer.lookahead())) {
+            advance(lexer);
+        }
+    }
+    return accept(symbol);
+}
+
+// feed the character just read to the schema automaton
+void YamlScanner.advance_schema() {
+    int next = -1;
+    if (schema_state != SCHEMA_FROZEN) {
+        next = next_schema_state(schema_state, now_char);
+    }
+    schema_state = next;
+    if (next >= 0) {
+        schema_kind = kind_of_schema_state(next);
+    } else if (now_char != '\r' && now_char != '\n' && now_char != ' ' && now_char != 0) {
+        schema_kind = KIND_STR;
+    }
+}
+
+// the part of a plain scalar on one line
+int YamlScanner.scan_plain_content(GRV_scan.ScanLexer lexer, bool is_in_block) {
+    bool is_current_safe = is_plain_safe(now_char, is_in_block);
+    bool is_next_blank = is_blank(lexer.lookahead());
+    bool is_next_safe = is_plain_safe(lexer.lookahead(), is_in_block);
+    if (!is_next_safe && !is_next_blank) {
+        return SCAN_STOP;
+    }
+    while (true) {
+        int next = lexer.lookahead();
+        if ((is_next_safe && next != '#' && next != ':') || (is_current_safe && next == '#')) {
+            advance(lexer);
+            mark_end(lexer);
+            advance_schema();
+        } else if (is_next_blank) {
+            advance(lexer);
+            advance_schema();
+        } else if (next == ':') {
+            // decided below, by what follows it
+            advance(lexer);
+        } else {
+            break;
+        }
+        is_current_safe = is_next_safe;
+        is_next_blank = is_blank(lexer.lookahead());
+        is_next_safe = is_plain_safe(lexer.lookahead(), is_in_block);
+        if (now_char == ':') {
+            if (!is_next_safe) {
+                return SCAN_FAIL;
+            }
+            mark_end(lexer);
+            advance_schema();
+        }
+    }
+    return SCAN_SUCCESS;
+}
+
+pub int YamlScanner.scan(GRV_scan.ScanLexer lexer, List<bool> valid) {
+    now_row = row;
+    now_column = column;
+    now_char = 0;
+    schema_state = 0;
+    schema_kind = KIND_STR;
+    mark_end(lexer);
+    bool is_comment_allowed = !(valid[R_DQT_STR_CTN] || valid[BR_DQT_STR_CTN] || valid[R_SQT_STR_CTN] || valid[BR_SQT_STR_CTN]);
+    int current = indents[indents.size() - 1];
+    int outer = -1;
+    if (indents.size() > 1) {
+        outer = indents[indents.size() - 2];
+    }
+    int current_kind = indent_kinds[indent_kinds.size() - 1];
+    bool has_tab_indent = false;
+    int leading_spaces = 0;
+    while (true) {
+        int blank = lexer.lookahead();
+        if (blank == ' ') {
+            if (!has_tab_indent) {
+                leading_spaces = leading_spaces + 1;
+            }
+            skip(lexer);
+        } else if (blank == '\t') {
+            has_tab_indent = true;
+            skip(lexer);
+        } else if (is_newline(blank)) {
+            has_tab_indent = false;
+            leading_spaces = 0;
+            skip_newline(lexer);
+        } else if (is_comment_allowed && blank == '#') {
+            if (valid[BR_BLK_STR_CTN] && valid[BLOCK_END] && now_column <= current) {
+                return close_block();
+            }
+            bool is_comment = now_row == row;
+            if (!valid[BR_BLK_STR_CTN]) {
+                is_comment = now_column == 0 || now_row != row || now_column > column;
+            }
+            if (!is_comment) {
+                break;
+            }
+            while (!is_newline(lexer.lookahead()) && lexer.lookahead() != 0) {
+                advance(lexer);
+            }
+            return accept_here(lexer, COMMENT);
+        } else {
+            break;
+        }
+    }
+    int first = lexer.lookahead();
+    if (first == 0) {
+        if (valid[BLOCK_END]) {
+            mark_end(lexer);
+            return close_block();
+        }
+        if (valid[END_OF_FILE]) {
+            return accept_here(lexer, END_OF_FILE);
+        }
+        return -1;
+    }
+    int begin_row = now_row;
+    int begin_column = now_column;
+    if (valid[BLOCK_END] && begin_column <= current && !has_tab_indent) {
+        bool is_closing = begin_column <= outer || current_kind == IND_STR;
+        if (current == outer && current_kind == IND_SEQ) {
+            // a sequence at its key's own indentation goes on as long as there are dashes
+            is_closing = begin_column < current || first != '-';
+        }
+        if (is_closing) {
+            return close_block();
+        }
+    }
+    place = AT_NOWHERE;
+    if (now_row <= row) {
+        place = AT_R;
+    } else if (leading_spaces > current) {
+        place = AT_BR;
+    } else if (leading_spaces == current && !has_tab_indent) {
+        place = AT_B;
+    }
+    bool is_line_start = begin_column == 0;
+    if (place == AT_R) {
+        if (valid[R_DIRECTIVE_YML_VER]) {
+            return scan_yaml_version(lexer);
+        }
+        if (valid[R_DIRECTIVE_TAG_HDL]) {
+            return scan_directive_tag_handle(lexer);
+        }
+        if (valid[R_DIRECTIVE_TAG_PFX]) {
+            return scan_directive_tag_prefix(lexer);
+        }
+        if (valid[R_DIRECTIVE_RSV_PRM]) {
+            return scan_directive_parameter(lexer);
+        }
+    }
+    if (variant(valid, -1, BR_BLK_STR_CTN, -1) >= 0) {
+        int line = scan_block_string_content(lexer, BR_BLK_STR_CTN);
+        if (line >= 0) {
+            return line;
+        }
+    }
+    int content = variant(valid, R_DQT_STR_CTN, BR_DQT_STR_CTN, -1);
+    if (content >= 0) {
+        content = scan_quoted_content(lexer, '"', content);
+        if (content >= 0) {
+            return content;
+        }
+    }
+    content = variant(valid, R_SQT_STR_CTN, BR_SQT_STR_CTN, -1);
+    if (content >= 0) {
+        content = scan_quoted_content(lexer, '\'', content);
+        if (content >= 0) {
+            return content;
+        }
+    }
+    if (place == AT_R && valid[R_ACR_CTN]) {
+        return scan_name(lexer, R_ACR_CTN);
+    }
+    if (place == AT_R && valid[R_ALS_CTN]) {
+        return scan_name(lexer, R_ALS_CTN);
+    }
+    if (first == '%') {
+        if (valid[S_DIRECTIVE_YML_BGN] && is_line_start) {
+            return scan_directive_begin(lexer);
+        }
+    } else if (first == '*') {
+        int alias = variant(valid, R_ALS_BGN, BR_ALS_BGN, B_ALS_BGN);
+        if (alias >= 0) {
+            note_implicit_key(begin_row, begin_column, has_tab_indent);
+            return scan_name_begin(lexer, alias);
+        }
+    } else if (first == '&') {
+        int anchor = variant(valid, R_ACR_BGN, BR_ACR_BGN, B_ACR_BGN);
+        if (anchor >= 0) {
+            note_implicit_key(begin_row, begin_column, has_tab_indent);
+            return scan_name_begin(lexer, anchor);
+        }
+    } else if (first == '!') {
+        int tag = variant(valid, R_TAG, BR_TAG, B_TAG);
+        if (tag >= 0) {
+            note_implicit_key(begin_row, begin_column, has_tab_indent);
+            return scan_tag(lexer, tag);
+        }
+    } else if (first == '[' || first == '{' || first == '"' || first == '\'') {
+        int opening = -1;
+        if (first == '[') {
+            opening = variant(valid, R_FLW_SEQ_BGN, BR_FLW_SEQ_BGN, B_FLW_SEQ_BGN);
+        } else if (first == '{') {
+            opening = variant(valid, R_FLW_MAP_BGN, BR_FLW_MAP_BGN, B_FLW_MAP_BGN);
+        } else if (first == '"') {
+            opening = variant(valid, R_DQT_STR_BGN, BR_DQT_STR_BGN, B_DQT_STR_BGN);
+        } else {
+            opening = variant(valid, R_SQT_STR_BGN, BR_SQT_STR_BGN, B_SQT_STR_BGN);
+        }
+        if (opening >= 0) {
+            note_implicit_key(begin_row, begin_column, has_tab_indent);
+            return accept_char(lexer, opening);
+        }
+        if (first == '"') {
+            int closing = variant(valid, R_DQT_STR_END, BR_DQT_STR_END, -1);
+            if (closing >= 0) {
+                return accept_char(lexer, closing);
+            }
+        } else if (first == '\'') {
+            int ending = variant(valid, R_SQT_STR_END, BR_SQT_STR_END, -1);
+            if (ending >= 0) {
+                advance(lexer);
+                if (lexer.lookahead() != '\'') {
+                    return accept_here(lexer, ending);
+                }
+                if (ending == R_SQT_STR_END) {
+                    return accept_char(lexer, R_SQT_ESC_SQT);
+                }
+                return accept_char(lexer, BR_SQT_ESC_SQT);
+            }
+        }
+    } else if (first == ']') {
+        int sequence_end = variant(valid, R_FLW_SEQ_END, BR_FLW_SEQ_END, B_FLW_SEQ_END);
+        if (sequence_end == B_FLW_SEQ_END) {
+            // as the original does
+            sequence_end = BR_FLW_SEQ_END;
+        }
+        if (sequence_end >= 0) {
+            return accept_char(lexer, sequence_end);
+        }
+    } else if (first == '}') {
+        int map_end = variant(valid, R_FLW_MAP_END, BR_FLW_MAP_END, B_FLW_MAP_END);
+        if (map_end == B_FLW_MAP_END) {
+            // as the original does
+            map_end = BR_FLW_MAP_END;
+        }
+        if (map_end >= 0) {
+            return accept_char(lexer, map_end);
+        }
+    } else if (first == ',') {
+        int separator = variant(valid, R_FLW_SEP_BGN, BR_FLW_SEP_BGN, -1);
+        if (separator >= 0) {
+            return accept_char(lexer, separator);
+        }
+    } else if (first == '?') {
+        int block_key = variant(valid, R_BLK_KEY_BGN, BR_BLK_KEY_BGN, B_BLK_KEY_BGN);
+        int flow_key = variant(valid, R_FLW_KEY_BGN, BR_FLW_KEY_BGN, -1);
+        if (block_key >= 0 || flow_key >= 0) {
+            advance(lexer);
+            if (is_white(lexer.lookahead())) {
+                mark_end(lexer);
+                if (block_key < 0) {
+                    return accept(flow_key);
+                }
+                if (block_key != B_BLK_KEY_BGN) {
+                    if (has_tab_indent) {
+                        return -1;
+                    }
+                    push_indent(IND_MAP, begin_column);
+                }
+                return accept(block_key);
+            }
+        }
+    } else if (first == ':') {
+        int json_value = variant(valid, R_FLW_JSV_BGN, BR_FLW_JSV_BGN, -1);
+        if (json_value >= 0) {
+            return accept_char(lexer, json_value);
+        }
+        int block_value = variant(valid, R_BLK_VALUE_BGN, BR_BLK_VALUE_BGN, B_BLK_VALUE_BGN);
+        int implicit_value = variant(valid, R_BLK_IMP_BGN, -1, -1);
+        int flow_value = variant(valid, R_FLW_NJV_BGN, BR_FLW_NJV_BGN, -1);
+        if (block_value >= 0 || implicit_value >= 0 || flow_value >= 0) {
+            advance(lexer);
+            int after = lexer.lookahead();
+            if (is_white(after) && block_value >= 0) {
+                if (block_value != B_BLK_VALUE_BGN) {
+                    if (has_tab_indent) {
+                        return -1;
+                    }
+                    push_indent(IND_MAP, begin_column);
+                }
+                return accept_here(lexer, block_value);
+            }
+            if (is_white(after) && implicit_value >= 0) {
+                if (current != imp_column) {
+                    if (is_imp_tab) {
+                        return -1;
+                    }
+                    push_indent(IND_MAP, imp_column);
+                }
+                return accept_here(lexer, implicit_value);
+            }
+            if (flow_value >= 0 && (is_white(after) || after == ',' || after == ']' || after == '}')) {
+                return accept_here(lexer, flow_value);
+            }
+        }
+    } else if (first == '-') {
+        int item = variant(valid, R_BLK_SEQ_BGN, BR_BLK_SEQ_BGN, B_BLK_SEQ_BGN);
+        if (item >= 0 || is_line_start) {
+            advance(lexer);
+            if (is_white(lexer.lookahead())) {
+                if (item == B_BLK_SEQ_BGN) {
+                    if (current_kind == IND_MAP) {
+                        push_indent(IND_SEQ, begin_column);
+                    }
+                    return accept_here(lexer, item);
+                }
+                if (item >= 0) {
+                    if (has_tab_indent) {
+                        return -1;
+                    }
+                    push_indent(IND_SEQ, begin_column);
+                    return accept_here(lexer, item);
+                }
+            } else if (is_line_start && did_consume(lexer, ['-', '-']) && is_white(lexer.lookahead())) {
+                if (valid[BLOCK_END]) {
+                    return close_block();
+                }
+                return accept_here(lexer, S_DRS_END);
+            }
+        }
+    } else if (first == '.') {
+        if (is_line_start && did_consume(lexer, ['.', '.', '.']) && is_white(lexer.lookahead())) {
+            if (valid[BLOCK_END]) {
+                return close_block();
+            }
+            return accept_here(lexer, S_DOC_END);
+        }
+    } else if (first == '\\') {
+        int escaped_newline = variant(valid, R_DQT_ESC_NWL, BR_DQT_ESC_NWL, -1);
+        int escape = variant(valid, R_DQT_ESC_SEQ, BR_DQT_ESC_SEQ, -1);
+        if (escaped_newline >= 0 || escape >= 0) {
+            advance(lexer);
+            if (is_newline(lexer.lookahead()) && escaped_newline >= 0) {
+                return accept_here(lexer, escaped_newline);
+            }
+            if (escape >= 0) {
+                return scan_escape_sequence(lexer, escape);
+            }
+            return -1;
+        }
+    } else if (first == '|') {
+        int literal = variant(valid, R_BLK_LIT_BGN, BR_BLK_LIT_BGN, -1);
+        if (literal >= 0) {
+            return scan_block_string_begin(lexer, literal);
+        }
+    } else if (first == '>') {
+        int folded = variant(valid, R_BLK_FLD_BGN, BR_BLK_FLD_BGN, -1);
+        if (folded >= 0) {
+            return scan_block_string_begin(lexer, folded);
+        }
+    }
+    return scan_plain(lexer, valid, first, begin_row, begin_column, current, has_tab_indent);
+}
+
+// a plain scalar, of one line or several; what was read since `begin_column` belongs to it
+int YamlScanner.scan_plain(GRV_scan.ScanLexer lexer, List<bool> valid, int first, int begin_row, int begin_column, int current, bool has_tab_indent) {
+    int single_block = variant(valid, R_SGL_PLN_STR_BLK, BR_SGL_PLN_STR_BLK, B_SGL_PLN_STR_BLK);
+    int single_flow = variant(valid, R_SGL_PLN_STR_FLW, BR_SGL_PLN_STR_FLW, -1);
+    int many_block = variant(valid, R_MTL_PLN_STR_BLK, BR_MTL_PLN_STR_BLK, -1);
+    int many_flow = variant(valid, R_MTL_PLN_STR_FLW, BR_MTL_PLN_STR_FLW, -1);
+    if (single_block < 0 && single_flow < 0 && many_block < 0 && many_flow < 0) {
+        return -1;
+    }
+    bool is_in_block = single_block >= 0 || many_block >= 0;
+    if (now_column == begin_column) {
+        advance(lexer);
+    }
+    if (now_column - begin_column == 1) {
+        bool is_first = is_ns_char(first) && !is_c_indicator(first);
+        if ((first == '-' || first == '?' || first == ':') && is_plain_safe(lexer.lookahead(), is_in_block)) {
+            is_first = true;
+        }
+        if (!is_first) {
+            return -1;
+        }
+        advance_schema();
+    } else {
+        // several dashes or dots were read already: only a string starts so
+        schema_state = SCHEMA_FROZEN;
+    }
+    mark_end(lexer);
+    while (true) {
+        if (!is_newline(lexer.lookahead()) && scan_plain_content(lexer, is_in_block) != SCAN_SUCCESS) {
+            break;
+        }
+        if (!is_newline(lexer.lookahead())) {
+            break;
+        }
+        while (is_white(lexer.lookahead()) && lexer.lookahead() != 0) {
+            if (is_newline(lexer.lookahead())) {
+                advance_newline(lexer);
+            } else {
+                advance(lexer);
+            }
+        }
+        if (lexer.lookahead() == 0 || now_column <= current) {
+            break;
+        }
+        if (now_column == 0 && is_document_mark(lexer)) {
+            break;
+        }
+    }
+    if (end_row == begin_row) {
+        if (single_block >= 0) {
+            note_implicit_key(begin_row, begin_column, has_tab_indent);
+            return accept(single_block - (KIND_STR - schema_kind) * 5);
+        }
+        if (single_flow >= 0) {
+            return accept(single_flow - (KIND_STR - schema_kind) * 5);
+        }
+        return -1;
+    }
+    if (many_block >= 0) {
+        note_implicit_key(begin_row, begin_column, has_tab_indent);
+        return accept(many_block);
+    }
+    if (many_flow >= 0) {
+        return accept(many_flow);
+    }
+    return -1;
+}
+
+// two bytes; a value that does not fit is kept at the limit
+void put_number(bytes out, int number) {
+    int kept = number;
+    if (kept > 65535) {
+        kept = 65535;
+    }
+    out.push(kept / 256);
+    out.push(kept % 256);
+}
+
+bool is_blank(int code) {
+    return code == ' ' || code == '\t';
+}
+
+bool is_newline(int code) {
+    return code == '\r' || code == '\n';
+}
+
+bool is_white(int code) {
+    return is_blank(code) || is_newline(code) || code == 0;
+}
+
+bool is_ns_dec_digit(int code) {
+    return code >= '0' && code <= '9';
+}
+
+bool is_ns_hex_digit(int code) {
+    return is_ns_dec_digit(code) || (code >= 'a' && code <= 'f') || (code >= 'A' && code <= 'F');
+}
+
+bool is_ns_word_char(int code) {
+    return code == '-' || is_ns_dec_digit(code) || (code >= 'a' && code <= 'z') || (code >= 'A' && code <= 'Z');
+}
+
+// a character of a quoted string that is neither its quote nor, in double quotes, a backslash
+bool is_quoted_char(int code, int quote) {
+    return (code == '\t' || code >= ' ') && code != quote && !(quote == '"' && code == '\\');
+}
+
+bool is_ns_char(int code) {
+    if (code < 128) {
+        return code >= 0x21 && code <= 0x7e;
+    }
+    return code == 0x85 || (code >= 0xa0 && code <= 0xd7ff) || (code >= 0xe000 && code <= 0xfefe) || (code >= 0xff00 && code <= 0xfffd) || (code >= 0x10000 && code <= 0x10ffff);
+}
+
+bool is_c_indicator(int code) {
+    return is_c_flow_indicator(code) || code == '-' || code == '?' || code == ':' || code == '#' || code == '&' || code == '*' || code == '!' || code == '|' || code == '>' || code == '\'' || code == '"' || code == '%' || code == '@' || code == '`';
+}
+
+bool is_c_flow_indicator(int code) {
+    return code == ',' || code == '[' || code == ']' || code == '{' || code == '}';
+}
+
+bool is_plain_safe(int code, bool is_in_block) {
+    return is_ns_char(code) && (is_in_block || !is_c_flow_indicator(code));
+}
+
+bool is_ns_uri_char(int code) {
+    return is_ns_tag_char(code) || code == ',' || code == '!' || code == '[' || code == ']';
+}
+
+bool is_ns_tag_char(int code) {
+    return is_ns_word_char(code) || code == '#' || code == ';' || code == '/' || code == '?' || code == ':' || code == '@' || code == '&' || code == '=' || code == '+' || code == '$' || code == '_' || code == '.' || code == '~' || code == '*' || code == '\'' || code == '(' || code == ')';
+}
+
+bool is_ns_anchor_char(int code) {
+    return is_ns_char(code) && !is_c_flow_indicator(code);
+}
+
+bool is_simple_escape(int code) {
+    return code == '0' || code == 'a' || code == 'b' || code == 't' || code == '\t' || code == 'n' || code == 'v' || code == 'r' || code == 'e' || code == 'f' || code == ' ' || code == '"' || code == '/' || code == '\\' || code == 'N' || code == '_' || code == 'L' || code == 'P';
+}
+
+// what a plain scalar that ends in `state` is
+int kind_of_schema_state(int state) {
+    if (state == 35) {
+        return KIND_NULL;
+    }
+    if (state == 36) {
+        return KIND_BOOL;
+    }
+    if (state >= 37 && state <= 40) {
+        return KIND_INT;
+    }
+    if (state >= 41) {
+        return KIND_FLOAT;
+    }
+    return KIND_STR;
+}
+
+// the automaton of schema.core.c, state numbers as there; -1 if `state` has no way on for `code`
+int next_schema_state(int state, int code) {
+    if (state == 0) {
+        if (code == '.') {
+            return 6;
+        }
+        if (code == '0') {
+            return 37;
+        }
+        if (code == 'F') {
+            return 2;
+        }
+        if (code == 'N') {
+            return 16;
+        }
+        if (code == 'T') {
+            return 13;
+        }
+        if (code == 'f') {
+            return 17;
+        }
+        if (code == 'n') {
+            return 29;
+        }
+        if (code == 't') {
+            return 26;
+        }
+        if (code == '~') {
+            return 35;
+        }
+        if (code == '+') {
+            return 1;
+        }
+        if (code == '-') {
+            return 1;
+        }
+        if (code >= '1' && code <= '9') {
+            return 38;
+        }
+    } else if (state == 1) {
+        if (code == '.') {
+            return 7;
+        }
+        if (is_ns_dec_digit(code)) {
+            return 38;
+        }
+    } else if (state == 2) {
+        if (code == 'A') {
+            return 9;
+        }
+        if (code == 'a') {
+            return 22;
+        }
+    } else if (state == 3) {
+        if (code == 'A') {
+            return 12;
+        }
+        if (code == 'a') {
+            return 12;
+        }
+    } else if (state == 4) {
+        if (code == 'E') {
+            return 36;
+        }
+    } else if (state == 5) {
+        if (code == 'F') {
+            return 41;
+        }
+    } else if (state == 6) {
+        if (code == 'I') {
+            return 11;
+        }
+        if (code == 'N') {
+            return 3;
+        }
+        if (code == 'i') {
+            return 24;
+        }
+        if (code == 'n') {
+            return 18;
+        }
+        if (is_ns_dec_digit(code)) {
+            return 42;
+        }
+    } else if (state == 7) {
+        if (code == 'I') {
+            return 11;
+        }
+        if (code == 'i') {
+            return 24;
+        }
+        if (is_ns_dec_digit(code)) {
+            return 42;
+        }
+    } else if (state == 8) {
+        if (code == 'L') {
+            return 35;
+        }
+    } else if (state == 9) {
+        if (code == 'L') {
+            return 14;
+        }
+    } else if (state == 10) {
+        if (code == 'L') {
+            return 8;
+        }
+    } else if (state == 11) {
+        if (code == 'N') {
+            return 5;
+        }
+        if (code == 'n') {
+            return 20;
+        }
+    } else if (state == 12) {
+        if (code == 'N') {
+            return 41;
+        }
+    } else if (state == 13) {
+        if (code == 'R') {
+            return 15;
+        }
+        if (code == 'r') {
+            return 28;
+        }
+    } else if (state == 14) {
+        if (code == 'S') {
+            return 4;
+        }
+    } else if (state == 15) {
+        if (code == 'U') {
+            return 4;
+        }
+    } else if (state == 16) {
+        if (code == 'U') {
+            return 10;
+        }
+        if (code == 'u') {
+            return 23;
+        }
+    } else if (state == 17) {
+        if (code == 'a') {
+            return 22;
+        }
+    } else if (state == 18) {
+        if (code == 'a') {
+            return 25;
+        }
+    } else if (state == 19) {
+        if (code == 'e') {
+            return 36;
+        }
+    } else if (state == 20) {
+        if (code == 'f') {
+            return 41;
+        }
+    } else if (state == 21) {
+        if (code == 'l') {
+            return 35;
+        }
+    } else if (state == 22) {
+        if (code == 'l') {
+            return 27;
+        }
+    } else if (state == 23) {
+        if (code == 'l') {
+            return 21;
+        }
+    } else if (state == 24) {
+        if (code == 'n') {
+            return 20;
+        }
+    } else if (state == 25) {
+        if (code == 'n') {
+            return 41;
+        }
+    } else if (state == 26) {
+        if (code == 'r') {
+            return 28;
+        }
+    } else if (state == 27) {
+        if (code == 's') {
+            return 19;
+        }
+    } else if (state == 28) {
+        if (code == 'u') {
+            return 19;
+        }
+    } else if (state == 29) {
+        if (code == 'u') {
+            return 23;
+        }
+    } else if (state == 30) {
+        if (code == '+' || code == '-') {
+            return 32;
+        }
+        if (is_ns_dec_digit(code)) {
+            return 43;
+        }
+    } else if (state == 31) {
+        if (code >= '0' && code <= '7') {
+            return 39;
+        }
+    } else if (state == 32) {
+        if (is_ns_dec_digit(code)) {
+            return 43;
+        }
+    } else if (state == 33) {
+        if (is_ns_hex_digit(code)) {
+            return 40;
+        }
+    } else if (state == 37) {
+        if (code == '.') {
+            return 42;
+        }
+        if (code == 'o') {
+            return 31;
+        }
+        if (code == 'x') {
+            return 33;
+        }
+        if (code == 'E' || code == 'e') {
+            return 30;
+        }
+        if (is_ns_dec_digit(code)) {
+            return 38;
+        }
+    } else if (state == 38) {
+        if (code == '.') {
+            return 42;
+        }
+        if (code == 'E' || code == 'e') {
+            return 30;
+        }
+        if (is_ns_dec_digit(code)) {
+            return 38;
+        }
+    } else if (state == 39) {
+        if (code >= '0' && code <= '7') {
+            return 39;
+        }
+    } else if (state == 40) {
+        if (is_ns_hex_digit(code)) {
+            return 40;
+        }
+    } else if (state == 42) {
+        if (code == 'E' || code == 'e') {
+            return 30;
+        }
+        if (is_ns_dec_digit(code)) {
+            return 42;
+        }
+    } else if (state == 43) {
+        if (is_ns_dec_digit(code)) {
+            return 43;
+        }
+    }
+    return -1;
+}

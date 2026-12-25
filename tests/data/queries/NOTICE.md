@@ -29,3 +29,8 @@ refused): in the C files whole patterns were taken out or one entry removed:
 - `injections/c.scm`: four patterns naming `string_content`.
 
 The Lua and json files are unchanged.
+
+## yaml
+
+`yaml.scm`, `folds/yaml.scm`, `indents/yaml.scm` and `injections/yaml.scm` are `queries/yaml/*.scm` of nvim-treesitter,
+and `textobjects/yaml.scm` is the file of nvim-treesitter-textobjects, at the commits above. Unchanged.

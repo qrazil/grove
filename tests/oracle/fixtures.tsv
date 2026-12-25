@@ -49,3 +49,9 @@ python	tests/oracle/fixtures/python/strings.py
 python	tests/oracle/fixtures/python/control.py
 python	tests/oracle/fixtures/python/exprs.py
 python	tests/oracle/fixtures/python/indent.py
+yaml	tests/oracle/fixtures/yaml/service.yaml
+yaml	tests/oracle/fixtures/yaml/blocks.yml
+yaml	tests/oracle/fixtures/yaml/flow.yaml
+yaml	tests/oracle/fixtures/yaml/documents.yaml
+yaml	tests/oracle/fixtures/yaml/keys.yaml
+yaml	tests/oracle/fixtures/yaml/unicode.yaml
