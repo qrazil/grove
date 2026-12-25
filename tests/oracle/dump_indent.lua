@@ -19,7 +19,8 @@ end
 
 for line in io.lines(manifest) do
   local lang, query_file, path = line:match("^([^\t]+)\t([^\t]+)\t(.+)$")
-  if lang then
+  -- a language nvim-treesitter has no indents query for (ini, make...) is left out
+  if lang and vim.uv.fs_stat(query_file) then
     vim.treesitter.language.add(lang, { path = parser_dir .. "/" .. lang .. ".so" })
     vim.treesitter.query.set(lang, "indents", read(query_file))
     local out = assert(io.open(out_dir .. "/" .. path:gsub("/", "__") .. ".ind", "w"))

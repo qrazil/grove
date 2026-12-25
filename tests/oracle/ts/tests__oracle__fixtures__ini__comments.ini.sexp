@@ -1,0 +1,27 @@
+@@ ini tests/oracle/fixtures/ini/comments.ini
+(document	0-91
+  (comment	2-10
+    (text	3-9))
+  (comment	10-19
+    (text	11-18))
+  (comment	19-21
+    (text	20-20))
+  (section	21-75
+    (section_name	21-25
+      (text	22-23))
+    (comment	25-44
+      (text	26-43))
+    (setting	44-50
+      (setting_name	44-45)
+      (setting_value	47-49))
+    (comment	50-68
+      (text	51-67))
+    (setting	69-75
+      (setting_name	69-70)
+      (setting_value	72-74)))
+  (section	76-84
+    (section_name	76-84
+      (text	77-82)))
+  (section	84-91
+    (section_name	84-91
+      (text	85-89))))

@@ -1,0 +1,26 @@
+@@ ini tests/oracle/fixtures/ini/comments.ini
+comment 2 0 3 0
+spell 2 0 3 0
+comment 3 0 4 0
+spell 3 0 4 0
+comment 4 0 5 0
+spell 4 0 5 0
+punctuation.bracket 5 0 5 1
+markup.heading 5 1 5 2
+punctuation.bracket 5 2 5 3
+comment 6 0 7 0
+spell 6 0 7 0
+property 7 0 7 1
+operator 7 2 7 3
+string 7 3 7 5
+comment 8 0 9 0
+spell 8 0 9 0
+property 10 0 10 1
+operator 10 2 10 3
+string 10 3 10 5
+punctuation.bracket 12 0 12 1
+markup.heading 12 1 12 6
+punctuation.bracket 12 6 12 7
+punctuation.bracket 13 0 13 1
+markup.heading 13 1 13 5
+punctuation.bracket 13 5 13 6

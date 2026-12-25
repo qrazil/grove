@@ -1,0 +1,6 @@
+@@ ini tests/oracle/fixtures/ini/comments.ini
+injection.content 2 1 2 7
+injection.content 3 1 3 8
+injection.content 4 1 4 1
+injection.content 6 1 6 18
+injection.content 8 1 8 17

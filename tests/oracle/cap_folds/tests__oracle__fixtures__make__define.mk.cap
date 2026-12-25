@@ -1,0 +1,4 @@
+@@ make tests/oracle/fixtures/make/define.mk
+fold 0 0 3 5
+fold 5 0 8 5
+fold 18 0 20 16

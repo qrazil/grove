@@ -1,0 +1,9 @@
+@@ make tests/oracle/fixtures/make/rules.mk
+injection.content 1 1 1 12
+injection.content 4 1 5 7
+injection.content 8 1 8 18
+injection.content 10 22 10 34
+injection.content 13 2 14 0
+injection.content 14 0 15 0
+injection.content 15 1 15 5
+injection.content 21 1 21 13

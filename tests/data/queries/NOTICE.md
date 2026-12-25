@@ -29,3 +29,9 @@ refused): in the C files whole patterns were taken out or one entry removed:
 - `injections/c.scm`: four patterns naming `string_content`.
 
 The Lua and json files are unchanged.
+
+## ini, diff, make, dockerfile
+
+From the same two repositories and commits as above, unchanged except that `make.scm` has one pattern added
+at its end, for the `)` of `$(shell ...)` (the reason is there). Neither repository has an indents file for
+them; dockerfile has no folds file, and only dockerfile has a textobjects file.

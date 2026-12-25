@@ -1,0 +1,26 @@
+@@ ini tests/oracle/fixtures/ini/basic.ini
+comment 0 0 1 0
+spell 0 0 1 0
+punctuation.bracket 1 0 1 1
+markup.heading 1 1 1 7
+punctuation.bracket 1 7 1 8
+property 2 0 2 4
+operator 2 5 2 6
+string 2 6 2 16
+property 3 0 3 4
+operator 3 4 3 5
+string 3 5 3 9
+property 4 0 4 5
+operator 4 6 4 7
+property 5 0 5 4
+operator 5 5 5 6
+string 5 6 5 32
+punctuation.bracket 7 0 7 1
+markup.heading 7 1 7 7
+punctuation.bracket 7 7 7 8
+property 8 0 8 4
+operator 8 5 8 6
+string 8 6 8 19
+property 9 0 9 11
+operator 9 12 9 13
+string 9 13 9 15
