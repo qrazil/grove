@@ -1,0 +1,5 @@
+@@ xml tests/oracle/fixtures/xml/doctype.xml
+fold 1 0 7 2
+fold 8 0 8 55
+fold 8 14 8 31
+fold 8 31 8 48

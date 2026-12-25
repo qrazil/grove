@@ -1,0 +1,25 @@
+@@ toml tests/oracle/fixtures/toml/values.toml
+number.inner 0 10 0 13
+number.inner 1 6 1 17
+number.inner 2 8 2 13
+number.inner 3 9 3 15
+number.inner 4 11 4 16
+number.inner 5 8 5 17
+number.inner 6 11 6 15
+number.inner 7 13 7 16
+parameter.inner 14 10 14 16
+number.inner 14 11 14 12
+parameter.inner 14 11 14 12
+number.inner 14 14 14 15
+parameter.inner 14 14 14 15
+parameter.inner 14 18 14 28
+parameter.inner 14 19 14 22
+parameter.inner 14 24 14 27
+parameter.inner 14 30 14 32
+parameter.outer 14 11 14 13
+parameter.outer 14 12 14 15
+parameter.outer 14 10 14 17
+parameter.outer 14 16 14 28
+parameter.outer 14 19 14 23
+parameter.outer 14 22 14 27
+parameter.outer 14 28 14 32

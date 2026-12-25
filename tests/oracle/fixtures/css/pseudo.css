@@ -1,0 +1,6 @@
+a:hover { color: red; }
+a:not(.active):focus-visible::before { content: "\201C"; }
+li:nth-child(2n + 1) b { top: -1.5px }
+.list :first-child { margin: 0 }
+div p:hover, ul li { color: blue; }
+input::placeholder { opacity: .5; }
