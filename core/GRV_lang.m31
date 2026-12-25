@@ -106,6 +106,10 @@ str Lang.key(int node) {
         }
     }
     int type_kind = grammar.kind[node];
+    if (type_kind == GRV_grammar.TOKEN && (grammar.kind[grammar.first[node]] == GRV_grammar.STRING || grammar.kind[grammar.first[node]] == GRV_grammar.PATTERN)) {
+        // a TOKEN around nothing but a string or a pattern is that token (TypeScript's `import: token('import')`)
+        return key(grammar.first[node]);
+    }
     str out = "(" + str(type_kind);
     if (type_kind == GRV_grammar.STRING || type_kind == GRV_grammar.PATTERN) {
         out = out + " " + grammar.strings[grammar.arg[node]];
@@ -225,6 +229,16 @@ int Lang.wrapped_string(int core) {
         return current;
     }
     return -1;
+}
+
+/* Is `rule` just a string and yet a node around it: a hidden rule, or a string with a precedence around it
+ * (Go's `fallthrough_statement: prec.left('fallthrough')`), which tree-sitter does not take for a token. */
+bool Lang.is_string_node(int rule) {
+    int core = token_core(grammar.rule_body[rule]);
+    if (core >= 0 && grammar.kind[grammar.rule_body[rule]] >= GRV_grammar.PREC && grammar.kind[core] == GRV_grammar.STRING) {
+        return true;
+    }
+    return core >= 0 && grammar.rule_name[rule].starts_with("_") && (grammar.kind[core] == GRV_grammar.STRING || wrapped_string(core) >= 0);
 }
 
 int Lang.terminal(int outer, int core, str rule_name) {
@@ -500,7 +514,7 @@ pub Lang build(GRV_grammar.Grammar grammar) {
     }
     // terminals, in rule order; a rule that is a bare token names its terminal
     for (int rule in 0 .. rules) {
-        if (lang.token_core(grammar.rule_body[rule]) < 0) {
+        if (lang.token_core(grammar.rule_body[rule]) < 0 || lang.is_string_node(rule)) {
             lang.note_anonymous(grammar.rule_body[rule]);
         }
     }
@@ -512,7 +526,9 @@ pub Lang build(GRV_grammar.Grammar grammar) {
         int core = lang.token_core(body);
         /* A rule that is just a token is that token's terminal, named by the rule, unless the token is
          * also written inline somewhere (Lua's `empty_statement: ';'` and the `;` between table fields):
-         * then the terminal is the anonymous one and the rule is a node around it. */
+         * then the terminal is the anonymous one and the rule is a node around it. The same holds for a
+         * hidden rule that is just a string (Rust's `_inner_line_doc_comment_marker: '!'`, seen through
+         * its alias as a node with a child `!`). */
         if (core >= 0 && !lang.is_inlined[rule] && !lang.anonymous_keys.contains(lang.key(core)) && !lang.has_terminal(core)) {
             lang.rule_symbol.push(lang.terminal(body, core, grammar.rule_name[rule]));
         } else {
@@ -546,6 +562,10 @@ pub Lang build(GRV_grammar.Grammar grammar) {
                     stands_for = term;
                 }
             }
+        }
+        if (grammar.rule_index.contains(grammar.externals[i])) {
+            // an external that is also a rule (JavaScript's `escape_sequence`): the terminal of that rule
+            stands_for = lang.rule_symbol[grammar.rule_index.get(grammar.externals[i]).or(0)];
         }
         lang.external_terminal.push(stands_for);
     }
@@ -592,6 +612,9 @@ pub Lang build(GRV_grammar.Grammar grammar) {
             }
         } else if (grammar.kind[extra] == GRV_grammar.SYMBOL && grammar.arg[extra] >= 0) {
             symbol = lang.rule_symbol[grammar.arg[extra]];
+        } else if (grammar.kind[extra] == GRV_grammar.SYMBOL) {
+            // an external token (YAML's comment)
+            symbol = lang.external_base - grammar.arg[extra] - 1;
         }
         if (symbol < 0) {
             lang.fail("an extra that is neither a token nor a rule");
