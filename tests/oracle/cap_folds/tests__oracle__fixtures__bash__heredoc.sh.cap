@@ -1,0 +1,9 @@
+@@ bash tests/oracle/fixtures/bash/heredoc.sh
+fold 1 4 6 3
+fold 8 4 10 3
+fold 12 0 17 2
+fold 13 5 16 4
+fold 19 4 21 3
+fold 23 0 28 1
+fold 24 24 27 4
+fold 31 4 32 5

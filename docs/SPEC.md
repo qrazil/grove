@@ -1690,8 +1690,10 @@ that has an injections query (`add_queries(language, "injections", text)`) and w
 - `highlights` returns the document's spans, then each layer's, outer first: paint in order.
 
 Known differences in `markdown_inline`, where most punctuation may or may not open something and the choice depends on
-which versions are given up: `![ref image][img], [a [nested] b](<x y>).` is one image to grove, an image and a link text
-to tree-sitter; a line with some twenty openers that never close gives ERROR nodes, where tree-sitter reads text.
+which versions are given up: `![ref image][img], [a [nested] b](<x y>).` is one image to grove, an image and a link
+text to tree-sitter; after several other emphases in a paragraph, a last ` and *a **b** c*` is strong text inside
+emphasis to grove, only the strong text to tree-sitter (alone, both read it as grove does); a line with some twenty
+openers that never close gives ERROR nodes, where tree-sitter reads text.
 
 Not done: `folds`, `indent`, `objects` and `selection_chain` inside layers; `injection.self` and `injection.parent`.
 

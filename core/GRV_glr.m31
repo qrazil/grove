@@ -864,6 +864,35 @@ void Parser.compact_stack() {
     }
 }
 
+/* Only the versions furthest behind move in a round. One that read a token of white space the others skip (the
+ * newline that ends a shell statement) must not run ahead, or the versions never meet again. */
+void Parser.hold_back() {
+    int behind = work_position[0];
+    for (int position in work_position) {
+        if (position < behind) {
+            behind = position;
+        }
+    }
+    int kept = 0;
+    for (int version in 0 .. work_head.size()) {
+        if (work_position[version] == behind) {
+            work_head[kept] = work_head[version];
+            work_position[kept] = behind;
+            work_dyn[kept] = work_dyn[version];
+            kept = kept + 1;
+        } else {
+            next_head.push(work_head[version]);
+            next_position.push(work_position[version]);
+            next_dyn.push(work_dyn[version]);
+        }
+    }
+    while (work_head.size() > kept) {
+        work_head.pop();
+        work_position.pop();
+        work_dyn.pop();
+    }
+}
+
 void Parser.round() {
     if (stack.state.size() > stack_limit) {
         compact_stack();
@@ -874,34 +903,18 @@ void Parser.round() {
         try_reuse();
     }
     round_start = stack.state.size();
-    // the versions that are furthest behind go on, the others wait: one may read as one token what another reads as two
-    List<int> heads = next_head;
-    List<int> positions = next_position;
-    List<int> dyns = next_dyn;
-    int lowest = positions[0];
-    for (int position in positions) {
-        if (position < lowest) {
-            lowest = position;
-        }
-    }
-    work_head = [];
-    work_position = [];
-    work_dyn = [];
-    work_token = [];
+    work_head = next_head;
+    work_position = next_position;
+    work_dyn = next_dyn;
     next_head = [];
     next_position = [];
     next_dyn = [];
-    for (int slot in 0 .. heads.size()) {
-        if (positions[slot] == lowest) {
-            work_head.push(heads[slot]);
-            work_position.push(lowest);
-            work_dyn.push(dyns[slot]);
-            work_token.push(-1);
-        } else {
-            next_head.push(heads[slot]);
-            next_position.push(positions[slot]);
-            next_dyn.push(dyns[slot]);
-        }
+    if (work_head.size() > 1) {
+        hold_back();
+    }
+    work_token = [];
+    for (int one in work_head) {
+        work_token.push(-1);
     }
     if (carried_token >= 0) {
         work_token[0] = carried_token;
@@ -916,15 +929,17 @@ void Parser.round() {
     if (index > max_round_work) {
         max_round_work = index;
     }
+    if (next_head.size() > 0) {
+        // versions that are still going may end in a better tree than one that is done
+        prune_versions();
+        return;
+    }
     if (done_head >= 0) {
         tree.root = done_head;
         is_done = true;
         return;
     }
-    if (next_head.size() == 0) {
-        recover();
-    }
-    prune_versions();
+    recover();
 }
 
 /** Run the parser for about `budget_ns` nanoseconds. Returns true when the tree is
