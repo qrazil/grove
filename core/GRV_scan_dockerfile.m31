@@ -1,0 +1,202 @@
+/* Dockerfile's external scanner, rewritten from tree-sitter-dockerfile's src/scanner.c (318 lines,
+ * https://github.com/camdencheek/tree-sitter-dockerfile at commit
+ * 971acdd908568b4531b0ba28a445bf0bb720aba5, MIT License, copyright (c) 2021 Camden Cheek).
+ *
+ * What a regular lexer cannot do: heredocs. `RUN <<A cat <<-"B"` opens two of them; their lines follow the
+ * instruction, first those up to `A`, then those up to `B`. The state is the queue of open delimiters
+ * (at most 10, each with its strip indicator in front, `-` or a space), whether the scanner is
+ * between them and whether the first one strips leading whitespace. It is saved as the original
+ * `serialize` does: the two flags, the delimiters each ended by a 0, and one more 0.
+ *
+ * Token indices: 0 heredoc marker, 1 heredoc line, 2 heredoc end, 3 the newline before a heredoc's
+ * lines, 4 a sentinel that is valid only while recovering from an error. */
+
+import core.GRV_scan;
+
+const int HEREDOC_MARKER = 0;
+const int HEREDOC_LINE = 1;
+const int HEREDOC_END = 2;
+const int HEREDOC_NEWLINE = 3;
+const int ERROR_SENTINEL = 4;
+const int MAX_HEREDOCS = 10;
+const int DELIMITER_SPACE = 512;
+const int STATE_SPACE = 1024;
+
+pub type DockerfileScanner {
+    bool is_in_heredoc = false;
+    bool is_stripping = false;
+    // the open delimiters, the next to close first; byte 0 of each is `-` (strips) or a space
+    List<bytes> heredocs = [];
+}
+
+bool DockerfileScanner.can_scan_marker(GRV_scan.ScanLexer lexer) {
+    skip_blanks(lexer);
+    for (int index in 0 .. 2) {
+        if (lexer.lookahead() != 60) {
+            return false;
+        }
+        lexer.advance(false);
+    }
+    bytes delimiter = [32];
+    if (lexer.lookahead() == 45) {
+        delimiter[0] = 45;
+        lexer.advance(false);
+    }
+    int quote = 0;
+    if (lexer.lookahead() == 34 || lexer.lookahead() == 39) {
+        quote = lexer.lookahead();
+        lexer.advance(false);
+    }
+    // a delimiter that does not fit is still read to its end, but not recorded
+    bool is_recording = true;
+    while (lexer.lookahead() != 0 && !is_delimiter_end(lexer.lookahead(), quote)) {
+        if (lexer.lookahead() == 92) {
+            lexer.advance(false);
+            if (lexer.lookahead() == 0) {
+                return false;
+            }
+        }
+        if (is_recording) {
+            delimiter.push(lexer.lookahead() & 255);
+        }
+        lexer.advance(false);
+        if (delimiter.size() >= DELIMITER_SPACE - 2) {
+            is_recording = false;
+        }
+    }
+    if (quote != 0) {
+        if (lexer.lookahead() != quote) {
+            return false;
+        }
+        lexer.advance(false);
+    }
+    if (is_recording && heredocs.size() < MAX_HEREDOCS) {
+        if (heredocs.size() == 0) {
+            is_stripping = delimiter[0] == 45;
+        }
+        heredocs.push(delimiter);
+    }
+    return true;
+}
+
+// the delimiter of the first open heredoc, or one of its lines
+int DockerfileScanner.scan_content(GRV_scan.ScanLexer lexer, List<bool> valid) {
+    if (heredocs.size() == 0) {
+        is_in_heredoc = false;
+        return -1;
+    }
+    is_in_heredoc = true;
+    if (is_stripping) {
+        skip_blanks(lexer);
+    }
+    if (valid[HEREDOC_END]) {
+        bytes wanted = heredocs[0];
+        int matched = 1;
+        // as in the original, where a delimiter is made of signed chars, a byte above 127 never matches
+        while (matched < wanted.size() && lexer.lookahead() != 0 && lexer.lookahead() < 128 && lexer.lookahead() == wanted[matched]) {
+            lexer.advance(false);
+            matched = matched + 1;
+        }
+        if (matched == wanted.size()) {
+            heredocs = heredocs.slice(1, heredocs.size());
+            if (heredocs.size() > 0) {
+                is_stripping = heredocs[0][0] == 45;
+            } else {
+                is_in_heredoc = false;
+            }
+            return HEREDOC_END;
+        }
+    }
+    if (!valid[HEREDOC_LINE]) {
+        return -1;
+    }
+    while (!lexer.is_at_end()) {
+        if (lexer.lookahead() == 10) {
+            return HEREDOC_LINE;
+        }
+        lexer.advance(false);
+    }
+    is_in_heredoc = false;
+    return HEREDOC_LINE;
+}
+
+pub int DockerfileScanner.scan(GRV_scan.ScanLexer lexer, List<bool> valid) {
+    if (valid[ERROR_SENTINEL] && is_in_heredoc) {
+        return scan_content(lexer, valid);
+    }
+    // a line break is a token of its own only while a heredoc is open; otherwise it ends the instruction
+    if (!valid[ERROR_SENTINEL] && valid[HEREDOC_NEWLINE] && heredocs.size() > 0 && lexer.lookahead() == 10) {
+        lexer.advance(false);
+        return HEREDOC_NEWLINE;
+    }
+    if (valid[ERROR_SENTINEL] || valid[HEREDOC_MARKER]) {
+        if (can_scan_marker(lexer)) {
+            return HEREDOC_MARKER;
+        }
+        return -1;
+    }
+    if (valid[HEREDOC_LINE] || valid[HEREDOC_END]) {
+        return scan_content(lexer, valid);
+    }
+    return -1;
+}
+
+pub bytes DockerfileScanner.save() {
+    bytes out = [flag_byte(is_in_heredoc), flag_byte(is_stripping)];
+    for (bytes delimiter in heredocs) {
+        // delimiters that do not fit are dropped
+        if (out.size() + delimiter.size() + 2 > STATE_SPACE) {
+            break;
+        }
+        out.extend(delimiter);
+        out.push(0);
+    }
+    out.push(0);
+    return out;
+}
+
+pub void DockerfileScanner.restore(bytes state) {
+    heredocs = [];
+    is_in_heredoc = false;
+    is_stripping = false;
+    if (state.size() == 0) {
+        return;
+    }
+    is_in_heredoc = state[0] == 1;
+    is_stripping = state[1] == 1;
+    int from = 2;
+    for (int index in 2 .. state.size()) {
+        if (state[index] == 0) {
+            if (index == from) {
+                break;
+            }
+            heredocs.push(state.substr(from, index));
+            from = index + 1;
+        }
+    }
+}
+
+int flag_byte(bool is_set) {
+    if (is_set) {
+        return 1;
+    }
+    return 0;
+}
+
+bool is_delimiter_end(int code, int quote) {
+    if (quote != 0) {
+        return code == quote;
+    }
+    return is_space(code);
+}
+
+void skip_blanks(GRV_scan.ScanLexer lexer) {
+    while (lexer.lookahead() != 10 && is_space(lexer.lookahead())) {
+        lexer.advance(true);
+    }
+}
+
+/// C's iswspace for the code points that matter
+bool is_space(int code) {
+    return code == 32 || (code >= 9 && code <= 13) || code == 133 || code == 5760 || (code >= 8192 && code <= 8202 && code != 8199) || code == 8232 || code == 8233 || code == 8287 || code == 12288;
+}

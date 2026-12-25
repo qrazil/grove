@@ -320,6 +320,10 @@ bool Lexer.can_scan_external(str text, int from, int valid) {
                 return false;
             }
             token_term = lang.external_base + index;
+            if (lang.external_terminal[index] >= 0) {
+                // a token the grammar also writes inline (bash's `<<`) is that terminal, whoever found it
+                token_term = lang.external_terminal[index];
+            }
             token_start = reader.token_start;
             token_end = reader.token_end();
             // as tree-sitter's ts_lexer_finish: a token that ends before the padding was skipped starts at its end

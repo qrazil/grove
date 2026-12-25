@@ -1,0 +1,6 @@
+@@ rust tests/oracle/fixtures/rust/hello.rs
+injection.content 0 0 1 0
+injection.content 4 0 5 0
+injection.content 5 0 6 0
+injection.content 6 0 7 0
+injection.content 16 12 16 32

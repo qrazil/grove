@@ -1,0 +1,15 @@
+decimal = -17
+hex = 0xDEAD_beef
+octal = 0o755
+binary = 0b1101
+exponent = 5e+22
+small = 6.626e-34
+infinite = -inf
+not_number = nan
+moment = 1979-05-27T07:32:00Z
+offset = 1979-05-27 00:32:00.999999-07:00
+local = 1979-05-27T07:32:00
+day = 1979-05-27
+time = 07:32:00
+flag = false
+nested = [[1, 2], ["a", 'b'], []]

@@ -1,9 +1,17 @@
 /* The scanners grove has, by the name of the grammar. */
 
 import core.GRV_scan;
+import core.GRV_scan_dockerfile;
 import core.GRV_scan_js;
 import core.GRV_scan_lua;
 import core.GRV_scan_python;
+import core.GRV_scan_yaml;
+import core.GRV_scan_css;
+import core.GRV_scan_html;
+import core.GRV_scan_rust;
+import core.GRV_scan_sql;
+import core.GRV_scan_toml;
+import core.GRV_scan_xml;
 
 /// The external scanner for the grammar called `name`, if grove has one.
 pub Option<GRV_scan.Scanner> for_language(str name) {
@@ -24,6 +32,38 @@ pub Option<GRV_scan.Scanner> for_language(str name) {
         typescript.is_typescript = true;
         GRV_scan.Scanner typed = typescript;
         return Option<GRV_scan.Scanner>.Some(typed);
+    }
+    if (name == "yaml") {
+        GRV_scan.Scanner yaml = GRV_scan_yaml.YamlScanner();
+        return Option<GRV_scan.Scanner>.Some(yaml);
+    }
+    if (name == "dockerfile") {
+        GRV_scan.Scanner dockerfile = GRV_scan_dockerfile.DockerfileScanner();
+        return Option<GRV_scan.Scanner>.Some(dockerfile);
+    }
+    if (name == "css") {
+        GRV_scan.Scanner css = GRV_scan_css.CssScanner();
+        return Option<GRV_scan.Scanner>.Some(css);
+    }
+    if (name == "html") {
+        GRV_scan.Scanner html = GRV_scan_html.HtmlScanner();
+        return Option<GRV_scan.Scanner>.Some(html);
+    }
+    if (name == "rust") {
+        GRV_scan.Scanner rust = GRV_scan_rust.RustScanner();
+        return Option<GRV_scan.Scanner>.Some(rust);
+    }
+    if (name == "sql") {
+        GRV_scan.Scanner sql = GRV_scan_sql.SqlScanner();
+        return Option<GRV_scan.Scanner>.Some(sql);
+    }
+    if (name == "toml") {
+        GRV_scan.Scanner toml = GRV_scan_toml.TomlScanner();
+        return Option<GRV_scan.Scanner>.Some(toml);
+    }
+    if (name == "xml") {
+        GRV_scan.Scanner xml = GRV_scan_xml.XmlScanner();
+        return Option<GRV_scan.Scanner>.Some(xml);
     }
     return Option<GRV_scan.Scanner>.None;
 }

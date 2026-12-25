@@ -1,0 +1,13 @@
+@@ rust tests/oracle/fixtures/rust/comments.rs
+injection.content 0 0 0 30
+injection.content 1 0 1 16
+injection.content 3 0 3 16
+injection.content 4 0 4 4
+injection.content 5 0 5 5
+injection.content 6 0 6 19
+injection.content 8 4 9 0
+injection.content 9 4 9 12
+injection.content 10 4 11 0
+injection.content 11 15 11 30
+injection.content 12 4 12 21
+injection.content 14 0 15 0

@@ -1,0 +1,7 @@
+@@ make tests/oracle/fixtures/make/conditionals.mk
+fold 0 0 6 5
+fold 8 0 10 5
+fold 12 0 14 5
+fold 16 0 18 5
+fold 20 0 24 21
+fold 21 0 23 5

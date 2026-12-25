@@ -1,0 +1,26 @@
+@@ dockerfile tests/oracle/fixtures/dockerfile/stages.dockerfile
+keyword 0 0 0 3
+property 0 4 0 11
+keyword 1 0 1 4
+operator 1 34 1 35
+punctuation.special 1 35 1 36
+punctuation.special 1 36 1 37
+constant 1 37 1 44
+punctuation.special 1 44 1 45
+keyword 1 53 1 55
+keyword 2 0 2 3
+property 2 4 2 15
+property 2 18 2 25
+string 2 26 2 39
+keyword 3 0 3 3
+property 3 4 3 8
+keyword 4 0 4 3
+comment 6 4 6 29
+spell 6 4 6 29
+keyword 9 0 9 4
+keyword 10 0 10 4
+keyword 11 0 11 3
+keyword 12 0 12 6
+keyword 13 0 13 6
+keyword 14 0 14 10
+keyword 15 0 15 10

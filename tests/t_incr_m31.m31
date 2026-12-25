@@ -1,0 +1,59 @@
+/* Incremental reparse of m31: after an edit in the middle of a fixture the reused tree equals the tree of a
+ * parse from scratch, and few tokens are read again. */
+
+import core.GRV_edit;
+import core.GRV_glr;
+import core.GRV_grammar;
+import core.GRV_lang;
+import core.GRV_lexer;
+import core.GRV_lr;
+import core.GRV_tree;
+import io;
+import tests.GRV_check;
+
+GRV_check.Check check = GRV_check.Check();
+
+str read_or_empty(str path) {
+    match (io.read(path)) {
+        case Ok(str text): {
+            return text;
+        }
+        case Err(io.Error failure): {
+            return "";
+        }
+    }
+}
+
+GRV_glr.Parser parsed(GRV_lexer.Lexer lexer, str source, Option<GRV_tree.Tree> old) {
+    GRV_glr.Parser parser = GRV_glr.begin(lexer, source, old);
+    parser.has_finished_after(9223372036854775807);
+    return parser;
+}
+
+/// replaces the first `removed` in `source` by `added`, reparses incrementally and from scratch
+void edit(GRV_check.Check check, GRV_lexer.Lexer lexer, str source, str removed, str added) {
+    int start = source.index_of(removed).or(0);
+    str changed = source.substr(0, start) + added + source.substr(start + removed.size(), source.size());
+    GRV_tree.Tree tree = GRV_glr.parse(lexer, source);
+    GRV_edit.apply(tree, start, start + removed.size(), start + added.size());
+    GRV_glr.Parser again = parsed(lexer, changed, Option<GRV_tree.Tree>.Some(tree));
+    GRV_glr.Parser fresh = parsed(lexer, changed, Option<GRV_tree.Tree>.None);
+    str name = "`" + removed + "` to `" + added + "`: ";
+    check.ok(name + "no syntax error", !fresh.tree.has_errors());
+    check.eq_str(name + "incremental equals scratch", again.tree.full(), fresh.tree.full());
+    check.ok(name + "reads under half of the tokens", again.lexed_tokens * 2 < fresh.lexed_tokens);
+}
+
+match (GRV_grammar.load(read_or_empty("tests/data/m31/grammar.json"))) {
+    case Err(str reason): {
+        check.ok("load the grammar: " + reason, false);
+    }
+    case Ok(GRV_grammar.Grammar grammar): {
+        GRV_lexer.Lexer lexer = GRV_lexer.make(GRV_lr.build(GRV_lang.build(grammar)));
+        str source = read_or_empty("tests/oracle/fixtures/m31/statements.m31");
+        edit(check, lexer, source, "total + step_size", "total + step_size * 2");
+        edit(check, lexer, source, "angle < 0", "is_less(angle < 0, most > 1)");
+        edit(check, lexer, source, "            total = total / 2;\n", "");
+    }
+}
+check.finish();

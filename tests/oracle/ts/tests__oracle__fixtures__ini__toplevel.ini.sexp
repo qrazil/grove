@@ -1,0 +1,19 @@
+@@ ini tests/oracle/fixtures/ini/toplevel.ini
+(document	0-102
+  (comment	0-26
+    (text	1-25))
+  (setting	26-38
+    (setting_name	26-30)
+    (setting_value	32-37))
+  (setting	38-54
+    (setting_name	38-45)
+    (setting_value	47-53))
+  (section	55-102
+    (section_name	55-65
+      (text	56-63))
+    (setting	65-86
+      (setting_name	65-77)
+      (setting_value	79-85))
+    (setting	86-102
+      (setting_name	86-97)
+      (setting_value	99-101))))

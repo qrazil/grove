@@ -1,0 +1,18 @@
+@@ css tests/oracle/fixtures/css/pseudo.css
+assignment.outer 0 10 0 21
+assignment.lhs 0 10 0 15
+assignment.inner 0 10 0 15
+assignment.outer 1 39 1 56
+assignment.lhs 1 39 1 46
+assignment.inner 1 39 1 46
+assignment.inner 2 25 2 28
+number.inner 2 30 2 36
+assignment.inner 3 21 3 27
+number.inner 3 29 3 30
+assignment.outer 4 21 4 33
+assignment.lhs 4 21 4 26
+assignment.inner 4 21 4 26
+assignment.outer 5 21 5 33
+assignment.lhs 5 21 5 28
+assignment.inner 5 21 5 28
+number.inner 5 30 5 32

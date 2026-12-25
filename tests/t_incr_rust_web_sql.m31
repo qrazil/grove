@@ -1,0 +1,68 @@
+/* One edit and its undo in the middle of a fixture of toml, css, html, xml, rust and sql: the
+ * incremental reparse gives the tree a parse from scratch gives, and reuses nodes. */
+
+import core.GRV_edit;
+import core.GRV_glr;
+import core.GRV_grammar;
+import core.GRV_lang;
+import core.GRV_lexer;
+import core.GRV_lr;
+import core.GRV_tree;
+import io;
+import tests.GRV_check;
+
+const int FOREVER = 9223372036854775807;
+
+GRV_check.Check check = GRV_check.Check();
+
+str read_or_empty(str path) {
+    match (io.read(path)) {
+        case Ok(str text): {
+            return text;
+        }
+        case Err(io.Error failure): {
+            return "";
+        }
+    }
+}
+
+// replace the first `wanted` of the fixture by `added`, then put it back
+void check_edit(GRV_check.Check check, str language, str fixture, str wanted, str added) {
+    str source = read_or_empty("tests/oracle/fixtures/" + language + "/" + fixture);
+    int start = source.index_of(wanted).or(-1);
+    check.ok(language + ": the fixture has the text to edit", start >= 0);
+    match (GRV_grammar.load(read_or_empty("tests/data/" + language + "/grammar.json"))) {
+        case Err(str reason): {
+            check.ok(language + ": load the grammar", false);
+        }
+        case Ok(GRV_grammar.Grammar grammar): {
+            if (start < 0) {
+                return;
+            }
+            GRV_lexer.Lexer lexer = GRV_lexer.make(GRV_lr.build(GRV_lang.build(grammar)));
+            str changed = source.substr(0, start) + added + source.substr(start + wanted.size(), source.size());
+            GRV_tree.Tree tree = GRV_glr.parse(lexer, source);
+            str original = tree.full();
+            check.ok(language + ": no errors before", !tree.has_errors());
+            GRV_edit.apply(tree, start, start + wanted.size(), start + added.size());
+            GRV_glr.Parser edited = GRV_glr.begin(lexer, changed, Option<GRV_tree.Tree>.Some(tree));
+            edited.has_finished_after(FOREVER);
+            GRV_tree.Tree fresh = GRV_glr.parse(lexer, changed);
+            check.ok(language + ": no errors after the edit", !fresh.has_errors());
+            check.eq_str(language + ": the edit", edited.tree.full(), fresh.full());
+            check.ok(language + ": nodes were reused", edited.reused_nodes > 0);
+            GRV_edit.apply(edited.tree, start, start + added.size(), start + wanted.size());
+            GRV_glr.Parser undone = GRV_glr.begin(lexer, source, Option<GRV_tree.Tree>.Some(edited.tree));
+            undone.has_finished_after(FOREVER);
+            check.eq_str(language + ": the undo", undone.tree.full(), original);
+        }
+    }
+}
+
+check_edit(check, "toml", "config.toml", "512", "[1, 2]");
+check_edit(check, "css", "at_rules.css", "float: none;", "float: none; margin: 0;");
+check_edit(check, "html", "implicit.html", "second", "<b>new</b> second");
+check_edit(check, "xml", "document.xml", ">one<", "><a>one</a><");
+check_edit(check, "rust", "control.rs", "continue;", "let x = r#\"raw\"#;");
+check_edit(check, "sql", "queries.sql", "'one'", "1 + 2");
+check.finish();
