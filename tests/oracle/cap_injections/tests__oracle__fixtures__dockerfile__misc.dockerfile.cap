@@ -1,0 +1,4 @@
+@@ dockerfile tests/oracle/fixtures/dockerfile/misc.dockerfile
+injection.content 2 44 2 79
+injection.content 4 12 4 22
+injection.content 11 4 11 19
