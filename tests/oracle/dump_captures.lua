@@ -39,19 +39,6 @@ vim.treesitter.query.add_directive("make-range!", function(match, _, _, pred, me
   metadata.made = metadata.made or {}
   metadata.made[#metadata.made + 1] = { pred[2], sr, sc, er, ec }
 end, { force = true })
--- nvim's own handler counts one line too many for a node that ends at column 0 when the source is a string, as here
-vim.treesitter.query.add_directive("trim!", function(match, _, source, pred, metadata)
-  local node = first_node(match, pred[2])
-  if not node then return end
-  local srow, scol, erow, ecol = node:range()
-  local lines = vim.split(vim.treesitter.get_node_text(node, source), "\n")
-  local last = #lines
-  while last > 0 and lines[last]:find("^%s*$") do
-    last, erow = last - 1, erow - 1
-    ecol = last > 0 and #lines[last] + (last == 1 and scol or 0) or 0
-  end
-  metadata[pred[2]] = { range = { srow, scol, erow, ecol } }
-end, { force = true })
 -- names the language of an injection; it does not change what is captured
 vim.treesitter.query.add_directive("set-lang-from-mimetype!", function() end, { force = true })
 vim.treesitter.query.add_directive("set-lang-from-info-string!", function() end, { force = true })

@@ -1689,6 +1689,10 @@ that has an injections query (`add_queries(language, "injections", text)`) and w
   and text (or start) are the same; a changed text is moved over its one differing stretch and reparsed incrementally.
 - `highlights` returns the document's spans, then each layer's, outer first: paint in order.
 
+Known differences in `markdown_inline`, where most punctuation may or may not open something and the choice depends on
+which versions are given up: `![ref image][img], [a [nested] b](<x y>).` is one image to grove, an image and a link text
+to tree-sitter; a line with some twenty openers that never close gives ERROR nodes, where tree-sitter reads text.
+
 Not done: `folds`, `indent`, `objects` and `selection_chain` inside layers; `injection.self` and `injection.parent`.
 
 ### 20.4 What the m3 side still has to do

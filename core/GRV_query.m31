@@ -1087,11 +1087,12 @@ int Run.stop_for(int pattern, int capture, int start, int stop) {
         if (code == 10) {
             end_at = cursor - 1;
         } else if (code != 32 && (code < 9 || code > 13)) {
-            break;
+            return end_at;
         }
         cursor = cursor - 1;
     }
-    return end_at;
+    // all blank: nvim skips a range that would end before it starts
+    return stop;
 }
 
 // a pattern that only checks the type: its captures without building a match

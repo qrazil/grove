@@ -131,7 +131,7 @@ check.ok("css in html in markdown", has_span(spans, "property", 9, 4, 9));
 backend.parse(5, "markdown", ["+++", "size = 7", "+++", "", "Text."]);
 settle(backend);
 check.ok("toml front matter", has_span(backend.highlights(5, 0, 4), "number", 1, 7, 8));
-backend.parse(6, "html", ["<style>", "p { color: red; }", "</style>", "<p style=\"width: 3px\">x</p>"]);
+backend.parse(6, "html", ["<style>", "p { color: red; }", "</style>", "<p style=\"width: 3px;\">x</p>"]);
 settle(backend);
 spans = backend.highlights(6, 0, 3);
 check.ok("css in a style element", has_span(spans, "property", 1, 4, 9));

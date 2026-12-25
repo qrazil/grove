@@ -11,17 +11,17 @@
     (link_text	55-64))
   (shortcut_link	69-79
     (link_text	70-78))
-  (image	81-102
-    (image_description	83-94
-      (emphasis	89-94
-        (emphasis_delimiter	89-90)
-        (emphasis_delimiter	93-94)))
-    (link_destination	96-101))
-  (image	107-124
-    (image_description	109-118)
-    (link_label	119-124))
-  (shortcut_link	129-137
-    (link_text	130-136))
+  (shortcut_link	84-92
+    (link_text	85-91))
+  (image	104-125
+    (image_description	106-117
+      (emphasis	112-117
+        (emphasis_delimiter	112-113)
+        (emphasis_delimiter	116-117)))
+    (link_destination	119-124))
+  (image	130-147
+    (image_description	132-141)
+    (link_label	142-147))
   (uri_autolink	149-170)
   (email_autolink	175-191)
   (shortcut_link	193-201
