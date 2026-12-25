@@ -489,11 +489,10 @@ int Gen.compare_precedence(int left, int right) {
         return 0;
     }
     if (is_name(left) && is_name(right)) {
-        int list_left = lang.prec_list_of.get(left).or(-1);
-        int list_right = lang.prec_list_of.get(right).or(-2);
-        if (list_left == list_right) {
-            return lang.prec_position_of.get(right).or(0) - lang.prec_position_of.get(left).or(0);
-        }
+        return lang.prec_order.get(GRV_lang.pair_key(left, right)).or(0);
+    }
+    // a precedence that a rule only has by being listed compares with nothing but its list
+    if (lang.is_rule_precedence(left) || lang.is_rule_precedence(right)) {
         return 0;
     }
     if (is_name(left)) {
@@ -549,8 +548,9 @@ List<int> Gen.resolve(int shift_to, int shift_prec, List<int> reduces) {
             } else if (order < 0 || (order == 0 && assoc == GRV_lang.ASSOC_RIGHT)) {
                 table.resolved = table.resolved + 1;
             } else {
-                // a repeat's `aux -> aux aux` is ambiguous by construction: reduce, so the stack stays shallow
-                if (lang.has_flag(lang.prod_lhs[prod], GRV_lang.F_AUX)) {
+                /* a repeat's `aux -> aux aux` is ambiguous by construction: reduce, so the stack stays shallow.
+                 * Its first element (`aux -> x`) against a shift is a conflict like any other, and stays */
+                if (lang.has_flag(lang.prod_lhs[prod], GRV_lang.F_AUX) && lang.prod_length[prod] == 2 && lang.step_symbol[lang.prod_start[prod]] == lang.prod_lhs[prod]) {
                     is_shift_alive = false;
                     table.repeat_ties = table.repeat_ties + 1;
                 }
