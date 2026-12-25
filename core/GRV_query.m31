@@ -104,6 +104,8 @@ pub type Query {
     List<int> item_quantifier = [];
     List<int> item_anchored = [];
     List<int> pattern_root = [];
+    /// per pattern: the field its root node must have (`body: (block) @fold`), or ""
+    List<str> pattern_field = [];
     List<List<int>> pattern_predicates = [];
     List<List<int>> pattern_offsets = [];
     /// per pattern: the capture `#trim!` names, or -1
@@ -586,6 +588,12 @@ pub Query parse(str source) {
         query.pattern_trims.push(-1);
         Map<str, str> own = {};
         query.properties.push(own);
+        str field = "";
+        if (query.peek() == T_FIELD) {
+            field = query.token_text[query.cursor];
+            query.cursor = query.cursor + 1;
+        }
+        query.pattern_field.push(field);
         int root = query.parse_pattern(pattern);
         if (query.is_failed) {
             break;
@@ -647,7 +655,7 @@ bool Run.is_type(str wanted, str actual, List<str> supers) {
 void Run.find_supertypes() {
     GRV_grammar.Grammar grammar = lang.grammar;
     for (int rule in grammar.supertypes) {
-        if (query.by_type.contains(grammar.rule_name[rule])) {
+        if (query.node_name.contains(grammar.rule_name[rule])) {
             super_names.set(grammar.rule_name[rule], true);
         }
     }
@@ -840,11 +848,12 @@ List<List<Cap>> Run.sequence(int pattern_node, int item_number, List<View> kids,
         }
     }
     for (int index in from .. kids.size()) {
-        if (is_anchored && index > from && is_named(kids[index - 1])) {
+        // an anchored item, and the next round of a repeated one, must follow at once
+        if ((is_anchored || is_repeating) && index > from && is_named(kids[index - 1])) {
             break;
         }
         View kid = kids[index];
-        if (field != "" && (kid.field < 0 || lang.field_names[kid.field] != field)) {
+        if (!has_field(field, kid)) {
             continue;
         }
         int wanted = query.item_node[item];
@@ -1122,8 +1131,16 @@ void Run.emit_simple(int pattern, View view, str type_name, bool is_named_view) 
     }
 }
 
+// is `view` in the field a pattern asks for, "" being any
+bool Run.has_field(str field, View view) {
+    return field == "" || (view.field >= 0 && lang.field_names[view.field] == field);
+}
+
 void Run.try_patterns(List<int> patterns, View view, List<str> ancestors) {
     for (int pattern in patterns) {
+        if (!has_field(query.pattern_field[pattern], view)) {
+            continue;
+        }
         for (List<Cap> binding in match_node(query.pattern_root[pattern], view, ancestors)) {
             emit(pattern, binding);
         }
@@ -1146,6 +1163,9 @@ void Run.visit(View view, List<str> ancestors, int from, int last) {
     if (typed.size() > 0) {
         bool is_named_view = is_named(view);
         for (int pattern in typed) {
+            if (!has_field(query.pattern_field[pattern], view)) {
+                continue;
+            }
             if (query.pattern_simple[pattern]) {
                 emit_simple(pattern, view, type_name, is_named_view);
             } else {

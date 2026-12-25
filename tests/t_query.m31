@@ -91,6 +91,7 @@ check.eq_str("star none", caps(json, "[]", "(array (number)* @n)"), "");
 check.eq_str("first child anchor", caps(json, "[1, 2, 3]", "(array . (number) @n)"), "n=1");
 check.eq_str("last child anchor", caps(json, "[1, 2, 3]", "(array (number) @n .)"), "n=3");
 check.eq_str("adjacent anchor", caps(json, "[1, true, 2]", "(array (number) @a . (true) @b)"), "a=1,b=true");
+check.eq_str("field of the root", caps(json, "{\"a\": \"b\"}", "value: (string) @v"), "v=\"b\"");
 // predicates
 check.eq_str("eq", caps(json, "[1, 2]", "((number) @n (#eq? @n \"2\"))"), "n=2");
 check.eq_str("not-eq", caps(json, "[1, 2]", "((number) @n (#not-eq? @n \"2\"))"), "n=1");
