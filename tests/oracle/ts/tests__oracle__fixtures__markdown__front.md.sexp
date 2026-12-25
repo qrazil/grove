@@ -1,0 +1,32 @@
+@@ markdown tests/oracle/fixtures/markdown/front.md
+(document	0-121
+  (minus_metadata	0-33)
+  (section	33-34)
+  (section	34-121
+    (atx_heading	34-42
+      (atx_h1_marker	34-35)
+      heading_content: (inline	36-41))
+    (paragraph	43-49
+      (inline	43-48))
+    (thematic_break	50-54)
+    (list	55-96
+      (list_item	55-88
+        (list_marker_dot	55-58)
+        (paragraph	58-65
+          (inline	58-61)
+          (block_continuation	62-65))
+        (fenced_code_block	65-88
+          (fenced_code_block_delimiter	65-68)
+          (info_string	68-72
+            (language	68-72))
+          (block_continuation	73-76)
+          (code_fence_content	76-84
+            (block_continuation	81-84))
+          (fenced_code_block_delimiter	84-87)))
+      (list_item	88-96
+        (list_marker_dot	88-91)
+        (paragraph	91-95
+          (inline	91-94)
+          (block_continuation	95-95))))
+    (paragraph	96-121
+      (inline	96-120))))

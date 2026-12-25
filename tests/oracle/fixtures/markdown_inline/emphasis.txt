@@ -1,0 +1,3 @@
+Plain *emphasis*, **strong**, ***both***, _under_, __strong__ and ~~gone~~.
+A snake_case_name, 2 * 3 * 4, a*b*c, *open
+and **strong with *nested* text**.

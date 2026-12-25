@@ -3,6 +3,8 @@
 import core.GRV_scan;
 import core.GRV_scan_js;
 import core.GRV_scan_lua;
+import core.GRV_scan_markdown;
+import core.GRV_scan_markdown_inline;
 import core.GRV_scan_python;
 
 /// The external scanner for the grammar called `name`, if grove has one.
@@ -24,6 +26,14 @@ pub Option<GRV_scan.Scanner> for_language(str name) {
         typescript.is_typescript = true;
         GRV_scan.Scanner typed = typescript;
         return Option<GRV_scan.Scanner>.Some(typed);
+    }
+    if (name == "markdown") {
+        GRV_scan.Scanner markdown = GRV_scan_markdown.MarkdownScanner();
+        return Option<GRV_scan.Scanner>.Some(markdown);
+    }
+    if (name == "markdown_inline") {
+        GRV_scan.Scanner inline = GRV_scan_markdown_inline.MarkdownInlineScanner();
+        return Option<GRV_scan.Scanner>.Some(inline);
     }
     return Option<GRV_scan.Scanner>.None;
 }

@@ -1,0 +1,3 @@
+[text](https://example.org/a_b "title"), [full][ref], [collapsed][], [shortcut].
+![image *alt*](a.png) and ![ref image][img], [a [nested] b](<x y>).
+<https://example.org> and <me@example.org>, [broken](a b c

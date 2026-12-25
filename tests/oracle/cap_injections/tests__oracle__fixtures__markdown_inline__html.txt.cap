@@ -1,0 +1,10 @@
+@@ markdown_inline tests/oracle/fixtures/markdown_inline/html.txt
+injection.content 0 5 0 8
+injection.content 0 12 0 16
+injection.content 0 21 0 38
+injection.content 0 42 0 46
+injection.content 0 46 0 51
+injection.content 2 9 2 25
+injection.content 2 26 2 34
+injection.content 2 35 2 50
+injection.content 2 51 2 66

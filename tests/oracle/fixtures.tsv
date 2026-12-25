@@ -49,3 +49,13 @@ python	tests/oracle/fixtures/python/strings.py
 python	tests/oracle/fixtures/python/control.py
 python	tests/oracle/fixtures/python/exprs.py
 python	tests/oracle/fixtures/python/indent.py
+markdown	tests/oracle/fixtures/markdown/blocks.md
+markdown	tests/oracle/fixtures/markdown/code.md
+markdown	tests/oracle/fixtures/markdown/front.md
+markdown	tests/oracle/fixtures/markdown/html_links.md
+markdown	tests/oracle/fixtures/markdown/quotes.md
+markdown	tests/oracle/fixtures/markdown/tables.md
+markdown_inline	tests/oracle/fixtures/markdown_inline/code.txt
+markdown_inline	tests/oracle/fixtures/markdown_inline/emphasis.txt
+markdown_inline	tests/oracle/fixtures/markdown_inline/html.txt
+markdown_inline	tests/oracle/fixtures/markdown_inline/links.txt

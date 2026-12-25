@@ -15,6 +15,7 @@ case "$lang" in
     c) pattern='*.[ch]' ;;
     lua) pattern='*.lua' ;;
     python) pattern='*.py' ;;
+    markdown | markdown_inline) pattern='*.md' ;;
     javascript) pattern='*.js' ;;
     typescript) pattern='*.ts' ;;
     *) echo "unknown language $lang" >&2; exit 2 ;;

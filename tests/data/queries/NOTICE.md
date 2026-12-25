@@ -29,3 +29,9 @@ refused): in the C files whole patterns were taken out or one entry removed:
 - `injections/c.scm`: four patterns naming `string_content`.
 
 The Lua and json files are unchanged.
+
+## markdown, markdown_inline
+
+`markdown.scm`, `markdown_inline.scm`, `folds/markdown.scm`, `indents/markdown.scm` and `injections/markdown.scm`,
+`injections/markdown_inline.scm` are nvim-treesitter's at the commit above, `textobjects/markdown.scm` is
+nvim-treesitter-textobjects' at the commit above; none is changed. There is no other file for markdown_inline.
