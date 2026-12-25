@@ -1,0 +1,25 @@
+script: |
+  #!/bin/sh
+  set -e
+
+  if true; then
+    echo "indented"
+  fi
+folded: >-
+  one line
+  that goes on
+
+  and a new paragraph
+keep: |+
+  text
+
+indented: |2
+    two more
+   one more
+run: |
+  make all
+  make check
+plain: a scalar that
+  goes on over
+  several lines
+last: done

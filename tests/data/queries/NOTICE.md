@@ -35,3 +35,8 @@ The Lua and json files are unchanged.
 `m31.scm`, `folds/m31.scm`, `indents/m31.scm` and `textobjects/m31.scm` are written for this repository, like the
 grammar in `tests/data/m31` (MIT, `tests/data/m31/LICENSE`). There is no injections file: nothing in m31 embeds
 another language.
+
+## yaml
+
+`yaml.scm`, `folds/yaml.scm`, `indents/yaml.scm` and `injections/yaml.scm` are `queries/yaml/*.scm` of nvim-treesitter,
+and `textobjects/yaml.scm` is the file of nvim-treesitter-textobjects, at the commits above. Unchanged.

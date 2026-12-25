@@ -31,6 +31,8 @@ for line in io.lines(manifest) do
       vim.bo.expandtab = true
       vim.api.nvim_buf_set_lines(0, 0, -1, false, lines)
       vim.bo.filetype = lang
+      -- get_indent does not parse yaml itself: it relies on the tree the highlighter keeps
+      vim.treesitter.get_parser(0, lang):parse()
       out:write("@@ " .. lang .. " " .. path .. "\n")
       for row = 0, #lines - 1 do
         out:write(string.format("%d %d\n", row, indent.get_indent(row + 1)))

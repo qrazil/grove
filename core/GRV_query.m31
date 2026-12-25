@@ -388,8 +388,13 @@ void Query.parse_predicate(int pattern) {
             pattern_ranges[pattern].push(arguments);
         }
     } else if (name == "offset!") {
-        if (arguments.size() == 5 && kinds[0] == 0) {
-            pattern_offsets[pattern] = [capture_id(arguments[0]), arguments[1].parse_int().or(0), arguments[2].parse_int().or(0), arguments[3].parse_int().or(0), arguments[4].parse_int().or(0)];
+        if (arguments.size() >= 2 && arguments.size() <= 5 && kinds[0] == 0) {
+            // numbers left out at the end are 0, as in nvim
+            List<int> offset = [capture_id(arguments[0]), 0, 0, 0, 0];
+            for (int index in 1 .. arguments.size()) {
+                offset[index] = arguments[index].parse_int().or(0);
+            }
+            pattern_offsets[pattern] = offset;
         }
     } else {
         if (name.contains("has-ancestor") || name.contains("has-parent")) {

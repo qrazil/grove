@@ -1,0 +1,10 @@
+@@ yaml tests/oracle/fixtures/yaml/unicode.yaml
+fold 1 0 1 24
+fold 2 0 2 14
+fold 3 0 3 14
+fold 4 0 10 15
+fold 5 2 8 23
+fold 5 4 5 9
+fold 6 4 6 15
+fold 9 2 9 5
+fold 11 0 11 7
