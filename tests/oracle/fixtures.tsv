@@ -65,3 +65,9 @@ xml	tests/oracle/fixtures/xml/cdata.xml
 xml	tests/oracle/fixtures/xml/doctype.xml
 xml	tests/oracle/fixtures/xml/document.xml
 xml	tests/oracle/fixtures/xml/external.xml
+rust	tests/oracle/fixtures/rust/comments.rs
+rust	tests/oracle/fixtures/rust/control.rs
+rust	tests/oracle/fixtures/rust/hello.rs
+rust	tests/oracle/fixtures/rust/literals.rs
+rust	tests/oracle/fixtures/rust/macros.rs
+rust	tests/oracle/fixtures/rust/types.rs
