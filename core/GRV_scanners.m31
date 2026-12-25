@@ -1,13 +1,29 @@
 /* The scanners grove has, by the name of the grammar. */
 
 import core.GRV_scan;
+import core.GRV_scan_js;
 import core.GRV_scan_lua;
+import core.GRV_scan_python;
 
 /// The external scanner for the grammar called `name`, if grove has one.
 pub Option<GRV_scan.Scanner> for_language(str name) {
     if (name == "lua") {
         GRV_scan.Scanner lua = GRV_scan_lua.LuaScanner();
         return Option<GRV_scan.Scanner>.Some(lua);
+    }
+    if (name == "python") {
+        GRV_scan.Scanner python = GRV_scan_python.PythonScanner();
+        return Option<GRV_scan.Scanner>.Some(python);
+    }
+    if (name == "javascript") {
+        GRV_scan.Scanner javascript = GRV_scan_js.JsScanner();
+        return Option<GRV_scan.Scanner>.Some(javascript);
+    }
+    if (name == "typescript" || name == "tsx") {
+        GRV_scan_js.JsScanner typescript = GRV_scan_js.JsScanner();
+        typescript.is_typescript = true;
+        GRV_scan.Scanner typed = typescript;
+        return Option<GRV_scan.Scanner>.Some(typed);
     }
     return Option<GRV_scan.Scanner>.None;
 }

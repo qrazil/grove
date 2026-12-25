@@ -52,6 +52,10 @@ pub type Lang {
     pub int accept_symbol = 0;
     pub int error_symbol = 0;
     pub int external_base = 0;
+    /// per external token: the ordinary terminal it stands for (a STRING external such as `)`), or -1
+    pub List<int> external_terminal = [];
+    /// the terminals an external scanner is told the validity of
+    pub List<int> scan_terms = [];
     pub List<int> extra_nts = [];
     pub Map<int, int> prec_list_of = {};
     pub Map<int, int> prec_position_of = {};
@@ -533,6 +537,27 @@ pub Lang build(GRV_grammar.Grammar grammar) {
         lang.add_symbol(name, flags, 0, -1);
     }
     lang.term_count = lang.symbol_name.size();
+    for (int i in 0 .. grammar.externals.size()) {
+        int stands_for = -1;
+        str written = grammar.external_values[i];
+        if (written != "") {
+            for (int term in 1 .. lang.external_base) {
+                if (lang.symbol_name[term] == written && !lang.has_flag(term, F_NAMED)) {
+                    stands_for = term;
+                }
+            }
+        }
+        lang.external_terminal.push(stands_for);
+    }
+    /* the terminals whose validity the external scanner is told about: states that differ in them must
+     * stay apart, or the scanner is called with the union of what two contexts accept (Python's NEWLINE
+     * inside brackets) */
+    for (int i in 0 .. grammar.externals.size()) {
+        lang.scan_terms.push(lang.external_base + i);
+        if (lang.external_terminal[i] >= 0) {
+            lang.scan_terms.push(lang.external_terminal[i]);
+        }
+    }
     // non-terminals: one per rule that is not a token rule
     for (int rule in 0 .. rules) {
         if (lang.rule_symbol[rule] < 0 && !lang.is_inlined[rule]) {

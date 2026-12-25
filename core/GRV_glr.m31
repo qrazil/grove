@@ -119,7 +119,6 @@ pub type Parser {
     List<int> cursor_node = [];
     List<int> cursor_position = [];
     List<int> cursor_index = [];
-    List<bytes> scan_states = [];
     int reuse_head = 0;
     int round_start = 0;
     // the stack arena is rebuilt from the live versions when it grows past this many entries
@@ -186,6 +185,10 @@ int Parser.reduce(int head, int production, int position, int examined, bool is_
         node_flags = node_flags + GRV_tree.FLAG_FRAGILE;
     }
     int node = tree.add_node(lhs, production, children, node_flags, examined - node_end);
+    if (children.size() == 0) {
+        tree.scan_in[node] = stack.scan[head];
+        tree.scan_out[node] = stack.scan[head];
+    }
     int target = goto_state(stack.state[current], lhs);
     int scan_index = stack.scan[head];
     int top = stack.push(target, current, node, is_extra, scan_index, error_mark_of(node));
@@ -263,7 +266,7 @@ bool Parser.can_merge(int first, int second) {
     if (stack.state[first] != stack.state[second] || stack.shape[first] != stack.shape[second] || stack.shape_other[first] != stack.shape_other[second]) {
         return false;
     }
-    return stack.scan[first] == stack.scan[second] || scan_states[stack.scan[first]] == scan_states[stack.scan[second]];
+    return stack.scan[first] == stack.scan[second] || tree.scan_states[stack.scan[first]] == tree.scan_states[stack.scan[second]];
 }
 
 /* A version waiting in the work list that a fresh reduction can merge with: two readings of the same
@@ -383,7 +386,7 @@ void Parser.process(int index) {
     int position = work_position[index];
     int dyn = work_dyn[index];
     int state = stack.state[head];
-    lexer.restore_scanner(scan_states[stack.scan[head]]);
+    lexer.restore_scanner(tree.scan_states[stack.scan[head]]);
     lexer.scan(text, position, table.valid_id[state]);
     lexed_tokens = lexed_tokens + 1;
     int term = lexer.token_term;
@@ -403,6 +406,8 @@ void Parser.process(int index) {
     if (actions_end == found) {
         if (term > 0 && lang.has_flag(term, GRV_lang.F_EXTRA)) {
             int leaf = tree.add_token(term, start - position, stop - start, examined - stop, GRV_tree.FLAG_EXTRA);
+            tree.scan_in[leaf] = stack.scan[head];
+            tree.scan_out[leaf] = stack.scan[head];
             queue_next(stack.push(state, head, leaf, true, stack.scan[head], 0), stop, dyn);
         } else {
             note_dead(head, position, term, start, stop, examined);
@@ -412,10 +417,9 @@ void Parser.process(int index) {
     int shift_scan = stack.scan[head];
     int leaf_flags = 0;
     if (lexer.has_external_token) {
-        scan_states.push(lexer.save_scanner());
-        shift_scan = scan_states.size() - 1;
+        shift_scan = tree.scan_id(lexer.save_scanner());
         leaf_flags = GRV_tree.FLAG_HAS_EXTERNAL;
-        if (!lexer.is_scanner_at_rest(scan_states[shift_scan])) {
+        if (!lexer.is_scanner_at_rest(tree.scan_states[shift_scan])) {
             leaf_flags = leaf_flags + GRV_tree.FLAG_ENDS_OPEN;
         }
     }
@@ -426,6 +430,8 @@ void Parser.process(int index) {
         int argument = action / 4;
         if (kind == GRV_lr.SHIFT) {
             int leaf = tree.add_token(term, start - position, stop - start, examined - stop, leaf_flags);
+            tree.scan_in[leaf] = stack.scan[head];
+            tree.scan_out[leaf] = shift_scan;
             queue_next(stack.push(argument, head, leaf, false, shift_scan, 0), stop, dyn);
             if (stop > furthest) {
                 furthest = stop;
@@ -515,7 +521,7 @@ int Parser.single_action_argument(int state, int term) {
 
 // may the unchanged old `node`, starting where the parser is, be pushed whole in `state`
 bool Parser.can_reuse(int node, int position, int state) {
-    if (tree.has_flag(node, GRV_tree.FLAG_ENDS_OPEN) || tree.has_flag(node, GRV_tree.FLAG_CHANGED) || tree.has_flag(node, GRV_tree.FLAG_FRAGILE) || tree.has_flag(node, GRV_tree.FLAG_ERROR) || tree.has_flag(node, GRV_tree.FLAG_HAS_ERROR)) {
+    if (tree.scan_in[node] != stack.scan[reuse_head] || tree.has_flag(node, GRV_tree.FLAG_CHANGED) || tree.has_flag(node, GRV_tree.FLAG_FRAGILE) || tree.has_flag(node, GRV_tree.FLAG_ERROR) || tree.has_flag(node, GRV_tree.FLAG_HAS_ERROR)) {
         return false;
     }
     GRV_lang.Lang lang = table.lang;
@@ -541,7 +547,7 @@ bool Parser.can_reuse(int node, int position, int state) {
             return false;
         }
     }
-    lexer.restore_scanner(scan_states[stack.scan[reuse_head]]);
+    lexer.restore_scanner(tree.scan_states[stack.scan[reuse_head]]);
     lexer.scan(text, position, table.valid_id[state]);
     lexed_tokens = lexed_tokens + 1;
     return lexer.token_term == leaf_symbol && lexer.token_start == position + tree.padding[leaf] && lexer.token_end - lexer.token_start == tree.size[leaf];
@@ -587,9 +593,6 @@ void Parser.try_reuse() {
     while (true) {
         int state = stack.state[head];
         reuse_head = head;
-        if (!lexer.is_scanner_at_rest(scan_states[stack.scan[head]])) {
-            break;
-        }
         int node = reuse_candidate(position, state);
         if (node < 0) {
             break;
@@ -609,7 +612,7 @@ void Parser.try_reuse() {
         if (symbol >= table.lang.term_count) {
             target = goto_state(state, symbol);
         }
-        head = stack.push(target, head, node, is_extra, stack.scan[head], error_mark_of(node));
+        head = stack.push(target, head, node, is_extra, tree.scan_out[node], error_mark_of(node));
         position = position + tree.total(node);
         if (is_tracing) {
             trace.push("reuse symbol " + str(symbol) + " at " + str(position) + " total " + str(tree.total(node)) + " state " + str(state) + " -> " + str(target) + " flags " + str(tree.flags[node]));
@@ -676,6 +679,8 @@ void Parser.recover() {
     }
     // skip the token: it becomes part of an ERROR
     int skipped = tree.add_token(0, dead_start - position, dead_stop - dead_start, dead_examined - dead_stop, 0);
+    tree.scan_in[skipped] = stack.scan[head];
+    tree.scan_out[skipped] = stack.scan[head];
     int top = head;
     if (stack.extra[head] == 1 && tree.has_flag(stack.node[head], GRV_tree.FLAG_ERROR) && tree.production[stack.node[head]] == -1 && tree.node_symbol[stack.node[head]] == lang.error_symbol) {
         List<int> grown = tree.children(stack.node[head]);
@@ -811,7 +816,8 @@ pub Parser begin(GRV_lexer.Lexer lexer, str source, Option<GRV_tree.Tree> old) {
         parser.cursor_position.push(0);
         parser.cursor_index.push(0);
     }
-    parser.scan_states.push([]);
+    bytes initial_state = [];
+    tree.scan_id(initial_state);
     int base = parser.stack.push(0, -1, -1, false, 0, 0);
     parser.next_head.push(base);
     parser.next_position.push(0);

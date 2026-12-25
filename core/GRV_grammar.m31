@@ -40,6 +40,8 @@ pub type Grammar {
     pub List<int> rule_body = [];
     pub List<int> extras = [];
     pub List<str> externals = [];
+    /// per external: the text of a STRING external (a token the grammar also writes inline), or ""
+    pub List<str> external_values = [];
     pub Map<str, int> rule_index = {};
     pub List<int> inline_rules = [];
     pub List<int> supertypes = [];
@@ -199,10 +201,17 @@ pub Result<Grammar, str> load(str text) {
                 int external_node = doc.first[externals_node];
                 while (external_node >= 0) {
                     int name_node = doc.member(external_node, "name");
+                    int value_node = doc.member(external_node, "value");
                     if (name_node >= 0) {
                         grammar.externals.push(doc.text(name_node));
+                        grammar.external_values.push("");
                     } else {
                         grammar.externals.push("");
+                        if (value_node >= 0) {
+                            grammar.external_values.push(doc.text(value_node));
+                        } else {
+                            grammar.external_values.push("");
+                        }
                     }
                     external_node = doc.next[external_node];
                 }

@@ -41,6 +41,38 @@ pub type Tree {
     pub int root = -1;
     pub int text_size = 0;
     pub int error_at = -1;
+    /* External scanner states. `scan_in[node]` is the id of the scanner's state before the first token of
+     * the node, `scan_out[node]` the state after the last one; ids index `scan_states`, where equal states
+     * have one id (0 is the initial state). An old node may be reused where the scanner is in its
+     * `scan_in` state, and leaves it in `scan_out`. */
+    pub List<int> scan_in = [];
+    pub List<int> scan_out = [];
+    pub List<bytes> scan_states = [];
+    Map<str, int> scan_ids = {};
+}
+
+/// The id of a scanner state, registering it if it is new.
+pub int Tree.scan_id(bytes state) {
+    if (scan_states.size() == 0) {
+        bytes initial = [];
+        scan_states.push(initial);
+        scan_ids.set("", 0);
+    }
+    List<str> parts = [];
+    for (int one in state) {
+        parts.push(str(one));
+    }
+    str key = parts.join(",");
+    match (scan_ids.get(key)) {
+        case Some(int known): {
+            return known;
+        }
+        case None: {
+            scan_states.push(state);
+            scan_ids.set(key, scan_states.size() - 1);
+            return scan_states.size() - 1;
+        }
+    }
 }
 
 pub bool Tree.has_flag(int node, int flag) {
@@ -66,6 +98,8 @@ pub int Tree.add_token(int symbol, int token_padding, int token_size, int token_
     kid_at.push(0);
     kid_count.push(0);
     repeat_depth.push(0);
+    scan_in.push(0);
+    scan_out.push(0);
     return node_symbol.size() - 1;
 }
 
@@ -168,6 +202,13 @@ int Tree.build(int symbol, int prod, List<int> children, int node_flags, int red
     kid_at.push(kids.size());
     kid_count.push(children.size());
     repeat_depth.push(depth);
+    if (children.size() > 0) {
+        scan_in.push(scan_in[children[0]]);
+        scan_out.push(scan_out[children[children.size() - 1]]);
+    } else {
+        scan_in.push(0);
+        scan_out.push(0);
+    }
     for (int child in children) {
         kids.push(child);
     }
@@ -186,6 +227,13 @@ pub int Tree.add_raw(int symbol, int prod, List<int> children, int node_padding,
     kid_at.push(kids.size());
     kid_count.push(children.size());
     repeat_depth.push(depth);
+    if (children.size() > 0) {
+        scan_in.push(scan_in[children[0]]);
+        scan_out.push(scan_out[children[children.size() - 1]]);
+    } else {
+        scan_in.push(0);
+        scan_out.push(0);
+    }
     for (int child in children) {
         kids.push(child);
     }
@@ -314,6 +362,8 @@ int Tree.copy_into(Tree fresh, int node) {
     fresh.kid_at.push(fresh.kids.size());
     fresh.kid_count.push(copied.size());
     fresh.repeat_depth.push(repeat_depth[node]);
+    fresh.scan_in.push(scan_in[node]);
+    fresh.scan_out.push(scan_out[node]);
     for (int child in copied) {
         fresh.kids.push(child);
     }
@@ -325,6 +375,8 @@ int Tree.copy_into(Tree fresh, int node) {
 pub Tree Tree.compact() {
     Tree fresh = Tree(lang);
     fresh.text_size = text_size;
+    fresh.scan_states = scan_states;
+    fresh.scan_ids = scan_ids;
     fresh.root = copy_into(fresh, root);
     return fresh;
 }
@@ -332,6 +384,8 @@ pub Tree Tree.compact() {
 pub Compactor Tree.begin_compact() {
     Tree fresh = Tree(lang);
     fresh.text_size = text_size;
+    fresh.scan_states = scan_states;
+    fresh.scan_ids = scan_ids;
     Compactor compactor = Compactor(this, fresh);
     compactor.nodes.push(root);
     compactor.next.push(0);
@@ -375,6 +429,8 @@ pub bool Compactor.did_step(int units) {
             fresh.kid_at.push(fresh.kids.size());
             fresh.kid_count.push(made.size());
             fresh.repeat_depth.push(source.repeat_depth[node]);
+            fresh.scan_in.push(source.scan_in[node]);
+            fresh.scan_out.push(source.scan_out[node]);
             for (int child in made) {
                 fresh.kids.push(child);
             }

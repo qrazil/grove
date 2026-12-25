@@ -17,6 +17,9 @@ case "$lang" in
     json) pattern='*.json' ;;
     c) pattern='*.[ch]' ;;
     lua) pattern='*.lua' ;;
+    python) pattern='*.py' ;;
+    javascript) pattern='*.js' ;;
+    typescript) pattern='*.ts' ;;
     *) echo "unknown language $lang" >&2; exit 2 ;;
 esac
 work=$(mktemp -d)

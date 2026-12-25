@@ -31,6 +31,8 @@ pub const int GOTO = 3;
 pub const int ACTION_SPAN = 16777216;
 const int ITEM_SPAN = 64;
 const int WORD_BITS = 62;
+/// the precedence of a shift that no step before the dot gives
+const int LOWEST_PRECEDENCE = -500000000;
 const int STATE_GROWTH = 16;
 const int STATE_CAP = 60000;
 
@@ -607,12 +609,19 @@ void Gen.build_actions() {
                 int symbol = lang.step_symbol[cursor];
                 if (symbol < term_count) {
                     int target = edge_map.get(symbol).or(-1);
+                    /* tree-sitter takes the precedence of the step before the dot; an item with the dot at
+                     * the start has none, so a shift that only comes from the closure never beats a
+                     * reduction (measured on Python: `print(x)` is a call, `print "x"` a statement) */
+                    int value = LOWEST_PRECEDENCE;
+                    if (dot > 0) {
+                        value = item_precedence(prod, lang.step_prec[cursor]);
+                    }
                     if (!shift_to.contains(symbol)) {
                         terms.push(symbol);
                         shift_to.set(symbol, target);
-                        shift_prec.set(symbol, item_precedence(prod, lang.step_prec[cursor]));
-                    } else if (compare_precedence(item_precedence(prod, lang.step_prec[cursor]), shift_prec.get(symbol).or(0)) > 0) {
-                        shift_prec.set(symbol, item_precedence(prod, lang.step_prec[cursor]));
+                        shift_prec.set(symbol, value);
+                    } else if (compare_precedence(value, shift_prec.get(symbol).or(0)) > 0) {
+                        shift_prec.set(symbol, value);
                     }
                 }
             }
@@ -823,10 +832,16 @@ bool Merger.is_compatible(int left, int right) {
         int left_symbol = first[left_at] / ACTION_SPAN;
         int right_symbol = second[right_at] / ACTION_SPAN;
         if (left_symbol < right_symbol) {
+            if (table.lang.scan_terms.contains(left_symbol)) {
+                return false;
+            }
             while (left_at < first.size() && first[left_at] / ACTION_SPAN == left_symbol) {
                 left_at = left_at + 1;
             }
         } else if (right_symbol < left_symbol) {
+            if (table.lang.scan_terms.contains(right_symbol)) {
+                return false;
+            }
             while (right_at < second.size() && second[right_at] / ACTION_SPAN == right_symbol) {
                 right_at = right_at + 1;
             }
@@ -851,6 +866,16 @@ bool Merger.is_compatible(int left, int right) {
                     return false;
                 }
             }
+        }
+    }
+    for (int index in left_at .. first.size()) {
+        if (table.lang.scan_terms.contains(first[index] / ACTION_SPAN)) {
+            return false;
+        }
+    }
+    for (int index in right_at .. second.size()) {
+        if (table.lang.scan_terms.contains(second[index] / ACTION_SPAN)) {
+            return false;
         }
     }
     return true;
@@ -1013,6 +1038,9 @@ pub Table build(GRV_lang.Lang lang) {
         for (int i in 0 .. width) {
             conflicting[i] = conflicting[i] | bits[i];
         }
+    }
+    for (int term in lang.scan_terms) {
+        conflicting[term / WORD_BITS] = conflicting[term / WORD_BITS] | (1 << (term % WORD_BITS));
     }
     bool is_any = false;
     for (int i in 0 .. width) {

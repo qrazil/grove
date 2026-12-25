@@ -1,0 +1,67 @@
+/* The Python external scanner, driven directly: indentation tokens, strings with delimiters, and the
+ * saved state. Token indices are the order of the grammar's `externals` (GRV_scan_python). */
+
+import core.GRV_scan;
+import core.GRV_scan_python;
+import tests.GRV_check;
+
+GRV_check.Check check = GRV_check.Check();
+
+List<bool> valid_of(List<int> wanted) {
+    List<bool> flags = [];
+    for (int index in 0 .. 12) {
+        flags.push(wanted.contains(index));
+    }
+    return flags;
+}
+
+// scan from `from`: [token index, token start, token end]
+List<int> run(GRV_scan.Scanner scanner, str text, int from, List<int> wanted) {
+    GRV_scan.ScanLexer lexer = GRV_scan.ScanLexer(text);
+    lexer.position = from;
+    lexer.token_start = from;
+    lexer.farthest = from;
+    int index = scanner.scan(lexer, valid_of(wanted));
+    return [index, lexer.token_start, lexer.token_end()];
+}
+
+GRV_scan.Scanner scanner = GRV_scan_python.PythonScanner();
+// newline, indent, dedent
+List<int> got = run(scanner, "\n    x", 0, [0, 1]);
+check.eq_int("an indented next line gives INDENT when it is valid", got[0], 1);
+got = run(scanner, "\n    y", 0, [0]);
+check.eq_int("NEWLINE when only that is valid", got[0], 0);
+got = run(scanner, "\nz", 0, [0, 2]);
+check.eq_int("a line back at column 0 gives DEDENT", got[0], 2);
+check.eq_int("which ends at the mark before the padding", got[2], 0);
+got = run(scanner, "\nz", 0, [0, 2]);
+check.eq_int("with the indent popped, the next is NEWLINE", got[0], 0);
+// comments after an expression leave the newline to the grammar
+scanner.restore([]);
+got = run(scanner, "  # c\nx", 0, [0]);
+check.eq_int("a comment on the same line is not ours", got[0], -1);
+// strings
+scanner.restore([]);
+got = run(scanner, "'ab'", 0, [3]);
+check.eq_int("a quote starts a string", got[0], 3);
+check.eq_int("of one character", got[2], 1);
+got = run(scanner, "ab' x", 0, [4, 6]);
+check.eq_int("the content runs to the quote", got[0], 4);
+check.eq_int("two characters", got[2], 2);
+got = run(scanner, "' x", 0, [4, 6]);
+check.eq_int("then the quote ends it", got[0], 6);
+scanner.restore([]);
+got = run(scanner, "f\"{a}\"", 0, [3]);
+check.eq_int("an f-string starts", got[0], 3);
+got = run(scanner, "{{", 0, [4, 5, 6]);
+check.eq_int("{{ is an escaped brace", got[0], 5);
+// save and restore
+bytes saved = scanner.save();
+check.ok("the state has the f-string flag and one delimiter", saved.size() >= 3 && saved[0] == 1 && saved[1] == 1);
+GRV_scan.Scanner other = GRV_scan_python.PythonScanner();
+other.restore(saved);
+got = run(other, "x\"", 0, [4, 6]);
+check.eq_int("a restored scanner continues the string", got[0], 4);
+other.restore([]);
+check.eq_int("the empty state is the initial one", other.save().size(), 2);
+check.finish();

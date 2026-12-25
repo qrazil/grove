@@ -288,6 +288,13 @@ List<bool> Lexer.externals_of(int valid) {
             is_any = true;
         }
     }
+    // an external that is an ordinary token written inline (`)`) is valid where that token is
+    for (int index in 0 .. lang.external_terminal.size()) {
+        if (lang.external_terminal[index] >= 0 && table.valid_sets[valid].contains(lang.external_terminal[index])) {
+            flags[index] = true;
+            is_any = true;
+        }
+    }
     if (!is_any) {
         flags = [];
     }
@@ -317,6 +324,10 @@ bool Lexer.can_scan_external(str text, int from, int valid) {
             token_term = lang.external_base + index;
             token_start = reader.token_start;
             token_end = reader.token_end();
+            // as tree-sitter's ts_lexer_finish: a token that ends before the padding was skipped starts at its end
+            if (token_end < token_start) {
+                token_start = token_end;
+            }
             token_examined = reader.farthest;
             has_external_token = true;
             return true;

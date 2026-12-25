@@ -44,3 +44,8 @@ lua	tests/oracle/fixtures/lua/control.lua
 lua	tests/oracle/fixtures/lua/functions.lua
 lua	tests/oracle/fixtures/lua/tables.lua
 lua	tests/oracle/fixtures/lua/operators.lua
+python	tests/oracle/fixtures/python/hello.py
+python	tests/oracle/fixtures/python/strings.py
+python	tests/oracle/fixtures/python/control.py
+python	tests/oracle/fixtures/python/exprs.py
+python	tests/oracle/fixtures/python/indent.py
