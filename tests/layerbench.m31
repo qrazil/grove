@@ -1,0 +1,217 @@
+/* Documents with other languages inside, through the editor seam: how long the layers take, and whether they are
+ * right after edits. Not run by test.sh: a time is not a fixture.
+ *
+ *   layerbench HOST TEXT EDITS LANGUAGE ...
+ *
+ * Every LANGUAGE (HOST among them) is added with its highlights and injections. Opens TEXT, goes down it a page at a
+ * time with ticks of 8 ms, types a letter in the middle, then makes EDITS random edits near the shown rows: after
+ * each one the spans of the page must be those of the same text opened as a new document. */
+
+import core.GRV_med;
+import io;
+import os;
+import timer;
+
+const int PAGE = 60;
+const int BUDGET_US = 8000;
+
+type Random {
+    int state;
+}
+
+int Random.next(int bound) {
+    state = (state * 1103515245 + 12345) % 2147483648;
+    return (state / 65536) % bound;
+}
+
+type Ticks {
+    int count;
+    int slowest;
+    int total;
+}
+
+str read_or_empty(str path) {
+    match (io.read(path)) {
+        case Ok(str text): {
+            return text;
+        }
+        case Err(io.Error failure): {
+            return "";
+        }
+    }
+}
+
+// tick until nothing changes any more: the number of ticks, the slowest and all of them in microseconds
+Ticks settle(GRV_med.Backend backend) {
+    Ticks ticks = Ticks(0, 0, 0);
+    int quiet = 0;
+    while (quiet < 3 && ticks.count < 20000) {
+        int began = timer.monotonic_ns();
+        bool is_changed = backend.did_tick(BUDGET_US);
+        int took = (timer.monotonic_ns() - began) / 1000;
+        ticks.count = ticks.count + 1;
+        ticks.total = ticks.total + took;
+        if (took > ticks.slowest) {
+            ticks.slowest = took;
+        }
+        // a tick that used its budget has more to do
+        if (is_changed || took >= BUDGET_US / 2) {
+            quiet = 0;
+        } else {
+            quiet = quiet + 1;
+        }
+    }
+    return ticks;
+}
+
+str told(Ticks ticks) {
+    return str(ticks.count) + " ticks, " + str(ticks.total) + " us, slowest " + str(ticks.slowest) + " us";
+}
+
+List<str> shown(GRV_med.Backend backend, int document, int first) {
+    List<str> out = [];
+    for (GRV_med.Span span in backend.highlights(document, first, first + PAGE)) {
+        out.push(span.capture + " " + str(span.range.start_row) + ":" + str(span.range.start_col) + "-" + str(span.range.end_row) + ":" + str(span.range.end_col));
+    }
+    return out;
+}
+
+// the first span of `left` that `right` does not have at the same place in the list
+str first_difference(List<str> left, List<str> right) {
+    for (int index in 0 .. left.size()) {
+        if (index >= right.size()) {
+            return "only after the edit: " + left[index];
+        }
+        if (left[index] != right[index]) {
+            return "after the edit " + left[index] + ", in a new document " + right[index];
+        }
+    }
+    if (right.size() > left.size()) {
+        return "only in a new document: " + right[left.size()];
+    }
+    return "";
+}
+
+List<str> argv = os.arguments();
+if (argv.size() < 5) {
+    print("usage: layerbench HOST TEXT EDITS LANGUAGE ...");
+    os.exit(2);
+}
+str host = argv[1];
+int edits = argv[3].parse_int().or(0);
+GRV_med.Backend backend = GRV_med.Backend();
+backend.cache_directory = "tmp/cache";
+for (int index in 4 .. argv.size()) {
+    str name = argv[index];
+    backend.add_language(name, read_or_empty("tests/data/" + name + "/grammar.json"), read_or_empty("tests/data/queries/" + name + ".scm"));
+    str injections = read_or_empty("tests/data/queries/injections/" + name + ".scm");
+    if (injections != "") {
+        backend.add_queries(name, "injections", injections);
+    }
+}
+List<str> lines = read_or_empty(argv[2]).split("\n");
+// once to load the tables of the languages near the top, then again for the numbers
+backend.parse(1, host, lines);
+print("open, tables loading: " + told(settle(backend)));
+backend.parse(2, host, lines);
+print("open again (" + str(lines.size()) + " lines): " + told(settle(backend)) + ", version " + str(backend.version(2)));
+Ticks pages = Ticks(0, 0, 0);
+int count = 0;
+int first = 0;
+int slowest_draw = 0;
+while (first < lines.size()) {
+    shown(backend, 2, first);
+    Ticks ticks = settle(backend);
+    int began = timer.monotonic_ns();
+    backend.highlights(2, first, first + PAGE);
+    int took = (timer.monotonic_ns() - began) / 1000;
+    if (took > slowest_draw) {
+        slowest_draw = took;
+    }
+    pages.count = pages.count + ticks.count;
+    pages.total = pages.total + ticks.total;
+    if (ticks.slowest > pages.slowest) {
+        pages.slowest = ticks.slowest;
+    }
+    count = count + 1;
+    first = first + PAGE;
+}
+print("page by page, " + str(count) + " pages: " + told(pages) + ", average us a page " + str(pages.total / count) + ", slowest highlights call us " + str(slowest_draw));
+Random random = Random(lines.size() + 5);
+List<str> snippets = ["x", " ", "`", "*", "\"", "'", "(", ")", "{", "}", "#", "<", ">", "1", "```", "a: b", "-", "|", "_", "</p>"];
+int wrong = 0;
+int slowest = 0;
+int longest = 0;
+int document = 3;
+for (int step in 0 .. edits) {
+    int top = random.next(lines.size());
+    int row = top + random.next(30);
+    if (row >= lines.size()) {
+        row = lines.size() - 1;
+    }
+    shown(backend, 2, top);
+    settle(backend);
+    str line = lines[row];
+    int column = random.next(line.size() + 1);
+    while (column < line.size() && (line.byte_at(column) & 192) == 128) {
+        column = column + 1;
+    }
+    List<str> changed = lines.slice(0, row);
+    str kind = "";
+    int new_row = row;
+    int new_column = 0;
+    int old_row = row;
+    int old_column = column;
+    int choice = random.next(5);
+    if (choice == 0) {
+        kind = "break the line";
+        changed.push(line.substr(0, column));
+        changed.push(line.substr(column, line.size()));
+        new_row = row + 1;
+    } else if (choice == 1 && row + 1 < lines.size()) {
+        kind = "join with the next line";
+        column = line.size();
+        old_row = row + 1;
+        old_column = 0;
+        new_column = column;
+        changed.push(line + lines[row + 1]);
+    } else {
+        str added = snippets[random.next(snippets.size())];
+        kind = "put in " + added;
+        changed.push(line.substr(0, column) + added + line.substr(column, line.size()));
+        new_column = column + added.size();
+    }
+    for (int index in old_row + 1 .. lines.size()) {
+        changed.push(lines[index]);
+    }
+    List<List<str>> texts = [changed, lines];
+    for (int direction in 0 .. 2) {
+        if (direction == 0) {
+            backend.edit(2, GRV_med.Edit(row, column, old_row, old_column, new_row, new_column), changed);
+        } else {
+            backend.edit(2, GRV_med.Edit(row, column, new_row, new_column, old_row, old_column), lines);
+        }
+        Ticks ticks = settle(backend);
+        if (ticks.slowest > slowest) {
+            slowest = ticks.slowest;
+        }
+        if (ticks.total > longest) {
+            longest = ticks.total;
+        }
+        List<str> after = shown(backend, 2, top);
+        backend.parse(document, host, texts[direction]);
+        shown(backend, document, top);
+        settle(backend);
+        // the window of the new document was asked for before its first parse
+        shown(backend, document, top);
+        settle(backend);
+        str difference = first_difference(after, shown(backend, document, top));
+        backend.close(document);
+        document = document + 1;
+        if (difference != "") {
+            wrong = wrong + 1;
+            print("  WRONG step " + str(step) + "/" + str(direction) + " rows from " + str(top) + ", row " + str(row) + " column " + str(column) + ", " + kind + ": " + difference);
+        }
+    }
+}
+print("edits " + str(edits) + " and their undo: " + str(wrong) + " wrong, slowest tick us " + str(slowest) + ", longest until quiet us " + str(longest));

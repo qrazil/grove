@@ -9,6 +9,9 @@
 
 local manifest, out_dir = arg[1], arg[2]
 local parser_dir = os.getenv("GROVE_PARSER_DIR")
+-- nvim gives up matches when more than 256 are in progress; GROVE_MATCH_LIMIT (at most 65535) tells such a loss from
+-- a difference
+local match_limit = tonumber(os.getenv("GROVE_MATCH_LIMIT") or "")
 
 local function read(path)
   local f = assert(io.open(path, "rb"))
@@ -65,7 +68,7 @@ for line in io.lines(manifest) do
       end
       local root = parser:parse(true)[1]:root()
       out:write("@@ " .. lang .. " " .. path .. "\n")
-      for id, node, meta in query:iter_captures(root, source) do
+      for id, node, meta in query:iter_captures(root, source, 0, -1, { match_limit = match_limit }) do
         local name = query.captures[id]
         if name:sub(1, 1) ~= "_" then
           local srow, scol, erow, ecol = node:range()
@@ -74,7 +77,7 @@ for line in io.lines(manifest) do
           out:write(string.format("%s %d %d %d %d\n", name, srow, scol, erow, ecol))
         end
       end
-      for _, match, metadata in query:iter_matches(root, source, 0, -1, { all = true }) do
+      for _, match, metadata in query:iter_matches(root, source, 0, -1, { all = true, match_limit = match_limit }) do
         for _, m in ipairs((metadata and metadata.made) or {}) do
           out:write(string.format("%s %d %d %d %d\n", m[1], m[2], m[3], m[4], m[5]))
         end

@@ -1,0 +1,261 @@
+/* One language under load: numbers, random edits, hostile text. Not run by test.sh: a time is not a fixture, and
+ * the files are not in the repository (tests/oracle/round.py picks them).
+ *
+ *   stress GRAMMAR.json parse LIMIT_MS PATH ...    parse each file once, giving up after LIMIT_MS
+ *   stress GRAMMAR.json tree 0 PATH ...            print the tree, errors and all
+ *   stress GRAMMAR.json keys PATH ...              first parse, then single key strokes in nine places
+ *   stress GRAMMAR.json edits STEPS PATH ...       random edits and their undo; incremental against scratch
+ *
+ * `parse` and `keys` print one line per file. `edits` prints one line per difference (step, seed, range, text put
+ * in) and a summary per file; a difference on a text with a syntax error is counted apart from one on valid text.
+ * The tables come from the cache in tmp/cache when they are there. */
+
+import core.GRV_cache;
+import core.GRV_edit;
+import core.GRV_glr;
+import core.GRV_grammar;
+import core.GRV_lang;
+import core.GRV_lexer;
+import core.GRV_tree;
+import io;
+import os;
+import timer;
+
+const int FOREVER = 9223372036854775807;
+
+type Random {
+    int state;
+}
+
+int Random.next(int bound) {
+    // two draws of 15 bits: one would never reach past byte 32 767
+    state = (state * 1103515245 + 12345) % 2147483648;
+    int high = state / 65536;
+    state = (state * 1103515245 + 12345) % 2147483648;
+    return (high * 32768 + state / 65536) % bound;
+}
+
+str slurp(str path) {
+    match (io.read(path)) {
+        case Ok(str text): {
+            return text;
+        }
+        case Err(io.Error failure): {
+            print("!! " + path + ": unreadable (not UTF-8?)");
+            return "";
+        }
+    }
+}
+
+int micros(int from_ns) {
+    return (timer.monotonic_ns() - from_ns) / 1000;
+}
+
+// the first byte at or after `offset` that starts a character
+int boundary(str text, int offset) {
+    int place = offset;
+    while (place < text.size() && (text.byte_at(place) & 192) == 128) {
+        place = place + 1;
+    }
+    return place;
+}
+
+str state_of(GRV_tree.Tree tree) {
+    if (tree.has_errors()) {
+        return "errors";
+    }
+    return "clean";
+}
+
+void parse_file(GRV_lexer.Lexer lexer, str path, int limit_ms) {
+    str text = slurp(path);
+    int began = timer.monotonic_ns();
+    GRV_glr.Parser parser = GRV_glr.begin(lexer, text, Option<GRV_tree.Tree>.None);
+    bool is_done = parser.has_finished_after(limit_ms * 1000000);
+    int took = micros(began);
+    if (is_done) {
+        int root_size = parser.tree.total(parser.tree.root);
+        print("PARSE " + path + " bytes " + str(text.size()) + " us " + str(took) + " " + state_of(parser.tree) + " covers " + str(root_size) + " arena " + str(parser.tree.arena_size()));
+    } else {
+        print("TIMEOUT " + path + " bytes " + str(text.size()) + " us " + str(took));
+    }
+}
+
+// first parse, then each of some signs typed at nine places and taken out again; a sign that takes over 3 s is given up
+void keys(GRV_lexer.Lexer lexer, str path) {
+    str text = slurp(path);
+    int began = timer.monotonic_ns();
+    GRV_tree.Tree tree = GRV_glr.parse(lexer, text);
+    int first = micros(began);
+    began = timer.monotonic_ns();
+    GRV_glr.parse(lexer, text);
+    print("KEYS " + path + " bytes " + str(text.size()) + " first_us " + str(first) + " warm_us " + str(micros(began)) + " " + state_of(tree) + " nodes " + str(tree.arena_size()));
+    List<str> signs = ["x", " ", "\"", "'", "(", "{", "<", "/*"];
+    for (str sign in signs) {
+        int worst = 0;
+        int total = 0;
+        int count = 0;
+        int lexed = 0;
+        str worst_at = "";
+        for (int place in 1 .. 10) {
+            int here = text.size() * place / 10;
+            while (here < text.size() && !is_letter(text.byte_at(here))) {
+                here = here + 1;
+            }
+            str changed = text.substr(0, here) + sign + text.substr(here, text.size());
+            for (int direction in 0 .. 2) {
+                began = timer.monotonic_ns();
+                if (direction == 0) {
+                    GRV_edit.apply(tree, here, here, here + sign.size());
+                } else {
+                    GRV_edit.apply(tree, here, here + sign.size(), here);
+                    changed = text;
+                }
+                GRV_glr.Parser parser = GRV_glr.begin(lexer, changed, Option<GRV_tree.Tree>.Some(tree));
+                bool is_done = parser.has_finished_after(3000000000);
+                int took = micros(began);
+                tree = parser.tree;
+                lexed = lexed + parser.lexed_tokens;
+                count = count + 1;
+                total = total + took;
+                if (took > worst) {
+                    worst = took;
+                    worst_at = str(here) + "/" + str(direction);
+                }
+                if (!is_done) {
+                    tree = GRV_glr.parse(lexer, text);
+                    worst_at = worst_at + " GAVE UP";
+                    break;
+                }
+            }
+            if (worst_at.ends_with("UP")) {
+                break;
+            }
+        }
+        print("  key " + quoted(sign) + " avg_us " + str(total / count) + " worst_us " + str(worst) + " at " + worst_at + " lexed_avg " + str(lexed / count));
+        tree = tree.compact();
+    }
+}
+
+bool is_letter(int code) {
+    return (code >= 97 && code <= 122) || (code >= 65 && code <= 90);
+}
+
+str quoted(str text) {
+    return "'" + text.split("\n").join("\\n") + "'";
+}
+
+void edits(GRV_lexer.Lexer lexer, str path, int steps) {
+    str original = slurp(path);
+    str source = original;
+    List<str> snippets = ["", " ", "\n", "1", "x", ";", "(", ")", "{", "}", "[", "\"", "'", ",", ":", "#", "    ", "\n\n", "/* c */", "<", "`", "- ", "=", "$"];
+    Random random = Random(source.size() + 17);
+    GRV_tree.Tree tree = GRV_glr.parse(lexer, source);
+    int valid = 0;
+    int valid_wrong = 0;
+    int invalid = 0;
+    int invalid_wrong = 0;
+    int slow_us = 0;
+    int lexed = 0;
+    int fresh_lexed = 0;
+    for (int step in 0 .. steps) {
+        int start = boundary(source, random.next(source.size() + 1));
+        int stop = start + random.next(3);
+        if (stop > source.size()) {
+            stop = source.size();
+        }
+        stop = boundary(source, stop);
+        str added = snippets[random.next(snippets.size())];
+        // half of the edits copy a piece of the file itself: those keep the text valid more often
+        if (random.next(2) == 0) {
+            int from = boundary(source, random.next(source.size() + 1));
+            int upto = from + random.next(12);
+            if (upto > source.size()) {
+                upto = source.size();
+            }
+            added = source.substr(from, boundary(source, upto));
+        }
+        str changed = source.substr(0, start) + added + source.substr(stop, source.size());
+        for (int direction in 0 .. 2) {
+            str after = changed;
+            int old_end = stop;
+            int new_end = start + added.size();
+            if (direction == 1) {
+                after = source;
+                old_end = new_end;
+                new_end = stop;
+            }
+            int began = timer.monotonic_ns();
+            GRV_edit.apply(tree, start, old_end, new_end);
+            GRV_glr.Parser parser = GRV_glr.begin(lexer, after, Option<GRV_tree.Tree>.Some(tree));
+            parser.has_finished_after(FOREVER);
+            int took = micros(began);
+            if (took > slow_us) {
+                slow_us = took;
+                if (took > 100000) {
+                    print("  SLOW " + path + " " + str(took) + " us: step " + str(step) + "/" + str(direction) + " [" + str(start) + "," + str(old_end) + ") put " + quoted(added) + " " + str(parser.lexed_tokens) + " tokens lexed " + state_of(parser.tree));
+                }
+            }
+            GRV_glr.Parser fresh = GRV_glr.begin(lexer, after, Option<GRV_tree.Tree>.None);
+            fresh.has_finished_after(FOREVER);
+            lexed = lexed + parser.lexed_tokens;
+            fresh_lexed = fresh_lexed + fresh.lexed_tokens;
+            bool is_equal = parser.tree.full() == fresh.tree.full();
+            bool is_visible_equal = is_equal || parser.tree.sexp() == fresh.tree.sexp();
+            if (fresh.tree.has_errors()) {
+                invalid = invalid + 1;
+                if (!is_equal) {
+                    invalid_wrong = invalid_wrong + 1;
+                }
+            } else {
+                valid = valid + 1;
+                if (!is_equal) {
+                    valid_wrong = valid_wrong + 1;
+                }
+            }
+            if (!is_equal && (!fresh.tree.has_errors() || invalid_wrong <= 2)) {
+                print("  WRONG " + path + " step " + str(step) + "/" + str(direction) + " [" + str(start) + "," + str(old_end) + ") -> " + str(new_end) + " put " + quoted(added) + " fresh " + state_of(fresh.tree) + " incremental " + state_of(parser.tree) + " visibly " + str(!is_visible_equal));
+            }
+            tree = parser.tree;
+        }
+        if (tree.arena_size() > 400000) {
+            tree = tree.compact();
+        }
+    }
+    print("EDITS " + path + " bytes " + str(source.size()) + " valid " + str(valid) + " wrong " + str(valid_wrong) + " broken " + str(invalid) + " wrong " + str(invalid_wrong) + " slowest_us " + str(slow_us) + " lexed " + str(lexed) + " of " + str(fresh_lexed));
+}
+
+List<str> argv = os.arguments();
+if (argv.size() < 4) {
+    print("usage: stress GRAMMAR.json parse LIMIT_MS PATH ... | tree 0 PATH ... | keys PATH ... | edits STEPS PATH ...");
+    os.exit(2);
+}
+str grammar_text = slurp(argv[1]);
+match (GRV_grammar.load(grammar_text)) {
+    case Err(str reason): {
+        print(reason);
+        os.exit(1);
+    }
+    case Ok(GRV_grammar.Grammar grammar): {
+        int began = timer.monotonic_ns();
+        GRV_lexer.Lexer lexer = GRV_lexer.make(GRV_cache.build_cached(GRV_lang.build(grammar), grammar_text, "tmp/cache"));
+        print("TABLES " + grammar.name + " us " + str(micros(began)));
+        if (argv[2] == "keys") {
+            for (int index in 3 .. argv.size()) {
+                keys(lexer, argv[index]);
+            }
+        } else {
+            int number = argv[3].parse_int().or(0);
+            for (int index in 4 .. argv.size()) {
+                if (argv[2] == "parse") {
+                    parse_file(lexer, argv[index], number);
+                } else if (argv[2] == "tree") {
+                    print("@@ " + argv[index]);
+                    print(GRV_glr.parse(lexer, slurp(argv[index])).sexp());
+                } else {
+                    edits(lexer, argv[index], number);
+                }
+            }
+        }
+    }
+}
