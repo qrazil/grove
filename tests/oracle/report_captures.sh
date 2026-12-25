@@ -14,6 +14,7 @@ case "$lang" in
     json) pattern='*.json' ;;
     c) pattern='*.[ch]' ;;
     lua) pattern='*.lua' ;;
+    bash) pattern='*.sh' ;;
     m31) pattern='*.m31' ;;
     python) pattern='*.py' ;;
     javascript) pattern='*.js' ;;

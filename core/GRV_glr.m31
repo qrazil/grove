@@ -729,6 +729,35 @@ void Parser.compact_stack() {
     }
 }
 
+/* Only the versions furthest behind move in a round. One that read a token of white space the others skip (the
+ * newline that ends a shell statement) must not run ahead, or the versions never meet again. */
+void Parser.hold_back() {
+    int behind = work_position[0];
+    for (int position in work_position) {
+        if (position < behind) {
+            behind = position;
+        }
+    }
+    int kept = 0;
+    for (int version in 0 .. work_head.size()) {
+        if (work_position[version] == behind) {
+            work_head[kept] = work_head[version];
+            work_position[kept] = behind;
+            work_dyn[kept] = work_dyn[version];
+            kept = kept + 1;
+        } else {
+            next_head.push(work_head[version]);
+            next_position.push(work_position[version]);
+            next_dyn.push(work_dyn[version]);
+        }
+    }
+    while (work_head.size() > kept) {
+        work_head.pop();
+        work_position.pop();
+        work_dyn.pop();
+    }
+}
+
 void Parser.round() {
     if (stack.state.size() > stack_limit) {
         compact_stack();
@@ -743,6 +772,9 @@ void Parser.round() {
     next_head = [];
     next_position = [];
     next_dyn = [];
+    if (work_head.size() > 1) {
+        hold_back();
+    }
     dead_head = -1;
     int index = 0;
     while (index < work_head.size()) {
@@ -753,14 +785,16 @@ void Parser.round() {
     if (index > max_round_work) {
         max_round_work = index;
     }
+    if (next_head.size() > 0) {
+        // versions that are still going may end in a better tree than one that is done
+        return;
+    }
     if (done_head >= 0) {
         tree.root = done_head;
         is_done = true;
         return;
     }
-    if (next_head.size() == 0) {
-        recover();
-    }
+    recover();
 }
 
 /** Run the parser for about `budget_ns` nanoseconds. Returns true when the tree is

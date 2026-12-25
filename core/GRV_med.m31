@@ -619,7 +619,8 @@ pub List<Injection> Backend.injections(int document) {
                 if (language == "") {
                     for (GRV_query.Found other in hits) {
                         if (other.match_id == one.match_id && other.name == "injection.language") {
-                            language = found.doc.text.substr(other.start, other.stop);
+                            // a name written in the text is lower-cased, as nvim does (bash: `<<PYTHON`)
+                            language = found.doc.text.substr(other.start, other.stop).to_lower();
                         }
                     }
                 }

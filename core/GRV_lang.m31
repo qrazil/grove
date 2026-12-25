@@ -52,7 +52,7 @@ pub type Lang {
     pub int accept_symbol = 0;
     pub int error_symbol = 0;
     pub int external_base = 0;
-    /// per external token: the ordinary terminal it stands for (a STRING external such as `)`), or -1
+    /// per external token: the ordinary terminal it stands for (a STRING or PATTERN external such as `)`), or -1
     pub List<int> external_terminal = [];
     /// the terminals an external scanner is told the validity of
     pub List<int> scan_terms = [];
@@ -481,7 +481,8 @@ void apply_context(List<List<int>> alts, int field, int alias, int prec, int ass
             if (alt[cursor + 1] < 0) {
                 alt[cursor + 1] = field;
             }
-            if (alt[cursor + 2] < 0) {
+            if (alias >= 0) {
+                // an alias on the reference wins over one inside the rule (bash: `_c_word` as variable_name)
                 alt[cursor + 2] = alias;
             }
             if (alt[cursor + 3] == 0 && alt[cursor + 4] == 0 && (prec != 0 || assoc != 0)) {
@@ -549,11 +550,10 @@ pub Lang build(GRV_grammar.Grammar grammar) {
         int stands_for = -1;
         str written = grammar.external_values[i];
         if (written != "") {
-            for (int term in 1 .. lang.external_base) {
-                if (lang.symbol_name[term] == written && !lang.has_flag(term, F_NAMED)) {
-                    stands_for = term;
-                }
-            }
+            // the terminal written with exactly this STRING or PATTERN (`token.immediate` of it is another token)
+            str as_pattern = "(" + str(GRV_grammar.PATTERN) + " " + written + ")";
+            str as_string = "(" + str(GRV_grammar.STRING) + " " + written + ")";
+            stands_for = lang.terminal_ids.get(as_string).or(lang.terminal_ids.get(as_pattern).or(-1));
         }
         lang.external_terminal.push(stands_for);
     }

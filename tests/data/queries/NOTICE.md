@@ -30,6 +30,13 @@ refused): in the C files whole patterns were taken out or one entry removed:
 
 The Lua and json files are unchanged.
 
+## bash
+
+`bash.scm`, `folds/bash.scm` and `injections/bash.scm` are the highlights, folds and injections files of
+`queries/bash` in nvim-treesitter at the commit above; `textobjects/bash.scm` is the file of
+nvim-treesitter-textobjects at the commit above. All unchanged. nvim-treesitter has no indents file for bash.
+The injections name the languages `comment`, `regex`, `printf` and `readline`, and whatever a heredoc's
+delimiter says (`<<PYTHON`).
 ## m31
 
 `m31.scm`, `folds/m31.scm`, `indents/m31.scm` and `textobjects/m31.scm` are written for this repository, like the
