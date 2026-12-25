@@ -52,15 +52,13 @@ pub type Lang {
     pub int accept_symbol = 0;
     pub int error_symbol = 0;
     pub int external_base = 0;
-    /// per external token: the ordinary terminal it stands for (a STRING external such as `)`), or -1
+    /// per external token: the ordinary terminal it stands for (a STRING or PATTERN external such as `)`), or -1
     pub List<int> external_terminal = [];
     /// the terminals whose being valid changes what the lexer or an external scanner reads
     pub List<int> scan_terms = [];
     pub List<int> extra_nts = [];
-    pub Map<int, int> prec_list_of = {};
-    pub Map<int, int> prec_position_of = {};
-    /// symbol -> the named precedence of a rule that is itself listed in `precedences`
-    pub Map<int, int> rule_prec = {};
+    /// per list of the grammar's `precedences`: the position of a named precedence (its id, negative) or a rule (its symbol)
+    pub List<Map<int, int>> prec_lists = [];
     pub ErrorText error_text = ErrorText();
     Map<str, int> terminal_ids = {};
     Map<str, int> aux_ids = {};
@@ -106,6 +104,10 @@ str Lang.key(int node) {
         }
     }
     int type_kind = grammar.kind[node];
+    if (type_kind == GRV_grammar.TOKEN && (grammar.kind[grammar.first[node]] == GRV_grammar.STRING || grammar.kind[grammar.first[node]] == GRV_grammar.PATTERN)) {
+        // a TOKEN around nothing but a string or a pattern is that token (TypeScript's `import: token('import')`)
+        return key(grammar.first[node]);
+    }
     str out = "(" + str(type_kind);
     if (type_kind == GRV_grammar.STRING || type_kind == GRV_grammar.PATTERN) {
         out = out + " " + grammar.strings[grammar.arg[node]];
@@ -347,7 +349,9 @@ int Lang.field_id(str name) {
     }
 }
 
-List<List<int>> Lang.alternatives(int node, int field, int alias, int prec, int assoc, int depth) {
+/* The alternatives of `node`. `is_at_end` says that nothing follows it in the production: the last step of a
+ * PREC that something does follow has the precedence around the PREC, as in tree-sitter's flatten_grammar. */
+List<List<int>> Lang.alternatives(int node, int field, int alias, int prec, int assoc, bool is_at_end, int depth) {
     if (depth > 200) {
         fail("rules nest deeper than 200");
         return [[0]];
@@ -365,7 +369,7 @@ List<List<int>> Lang.alternatives(int node, int field, int alias, int prec, int 
             return single(external_base - target - 1, field, alias, prec, assoc);
         }
         if (is_inlined[target]) {
-            List<List<int>> inner = alternatives(grammar.rule_body[target], -1, -1, 0, 0, depth + 1);
+            List<List<int>> inner = alternatives(grammar.rule_body[target], -1, -1, 0, 0, true, depth + 1);
             apply_context(inner, field, alias, prec, assoc);
             return inner;
         }
@@ -375,7 +379,8 @@ List<List<int>> Lang.alternatives(int node, int field, int alias, int prec, int 
         List<List<int>> out = [[0]];
         int member = grammar.first[node];
         while (member >= 0) {
-            out = cross(out, alternatives(member, field, alias, prec, assoc, depth + 1));
+            bool is_last = is_at_end && grammar.next[member] < 0;
+            out = cross(out, alternatives(member, field, alias, prec, assoc, is_last, depth + 1));
             if (is_failed) {
                 return out;
             }
@@ -387,7 +392,7 @@ List<List<int>> Lang.alternatives(int node, int field, int alias, int prec, int 
         List<List<int>> out = [];
         int member = grammar.first[node];
         while (member >= 0) {
-            for (List<int> alt in alternatives(member, field, alias, prec, assoc, depth + 1)) {
+            for (List<int> alt in alternatives(member, field, alias, prec, assoc, is_at_end, depth + 1)) {
                 out.push(alt);
             }
             member = grammar.next[member];
@@ -403,13 +408,13 @@ List<List<int>> Lang.alternatives(int node, int field, int alias, int prec, int 
         return out;
     }
     if (type_kind == GRV_grammar.FIELD) {
-        return alternatives(grammar.first[node], field_id(grammar.strings[grammar.arg[node]]), alias, prec, assoc, depth + 1);
+        return alternatives(grammar.first[node], field_id(grammar.strings[grammar.arg[node]]), alias, prec, assoc, is_at_end, depth + 1);
     }
     if (type_kind == GRV_grammar.ALIAS) {
-        return alternatives(grammar.first[node], field, grammar.arg[node] * 2 + grammar.flag[node], prec, assoc, depth + 1);
+        return alternatives(grammar.first[node], field, grammar.arg[node] * 2 + grammar.flag[node], prec, assoc, is_at_end, depth + 1);
     }
     if (type_kind == GRV_grammar.PREC_DYNAMIC) {
-        List<List<int>> out = alternatives(grammar.first[node], field, alias, prec, assoc, depth + 1);
+        List<List<int>> out = alternatives(grammar.first[node], field, alias, prec, assoc, is_at_end, depth + 1);
         int value = grammar.arg[node];
         for (int index in 0 .. out.size()) {
             List<int> alt = out[index];
@@ -419,13 +424,23 @@ List<List<int>> Lang.alternatives(int node, int field, int alias, int prec, int 
         }
         return out;
     }
-    int new_assoc = ASSOC_NONE;
+    int new_assoc = assoc;
     if (type_kind == GRV_grammar.PREC_LEFT) {
         new_assoc = ASSOC_LEFT;
     } else if (type_kind == GRV_grammar.PREC_RIGHT) {
         new_assoc = ASSOC_RIGHT;
     }
-    return alternatives(grammar.first[node], field, alias, precedence_value(node), new_assoc, depth + 1);
+    List<List<int>> out = alternatives(grammar.first[node], field, alias, precedence_value(node), new_assoc, is_at_end, depth + 1);
+    if (!is_at_end) {
+        for (int index in 0 .. out.size()) {
+            List<int> alt = out[index];
+            if (alt.size() > 1) {
+                alt[alt.size() - 2] = prec;
+                alt[alt.size() - 1] = assoc;
+            }
+        }
+    }
+    return out;
 }
 
 int Lang.aux_symbol(int content, int depth) {
@@ -440,7 +455,7 @@ int Lang.aux_symbol(int content, int depth) {
     aux_count = aux_count + 1;
     int aux = add_symbol("aux_repeat" + str(aux_count), F_AUX, 0, -1);
     aux_ids.set(token_key, aux);
-    List<List<int>> inner = alternatives(content, -1, -1, 0, 0, depth + 1);
+    List<List<int>> inner = alternatives(content, -1, -1, 0, 0, true, depth + 1);
     for (List<int> alt in inner) {
         add_production(aux, alt);
     }
@@ -478,21 +493,6 @@ void Lang.add_production(int lhs, List<int> alt) {
     prod_length.push(count);
 }
 
-/// Do two productions reduce to the same node but for the symbols of their steps.
-pub bool Lang.is_same_reduction(int left, int right) {
-    if (prod_lhs[left] != prod_lhs[right] || prod_length[left] != prod_length[right] || prod_dyn[left] != prod_dyn[right]) {
-        return false;
-    }
-    for (int step in 0 .. prod_length[left]) {
-        int left_at = prod_start[left] + step;
-        int right_at = prod_start[right] + step;
-        if (step_field[left_at] != step_field[right_at] || step_alias[left_at] != step_alias[right_at] || step_prec[left_at] != step_prec[right_at] || step_assoc[left_at] != step_assoc[right_at]) {
-            return false;
-        }
-    }
-    return true;
-}
-
 /// A holder so a failure can carry its message.
 pub type ErrorText {
     pub str text = "";
@@ -504,23 +504,27 @@ pub type ErrorText {
 
 // ----------------------------------------------------------------- flattening
 
-// apply the reference's own metadata to the steps of an inlined rule that have none
+/* Apply the reference's own metadata to an inlined rule, as tree-sitter's process_inlines does: its field and
+ * alias to every step, its precedence and associativity to the last one if that has none. */
 void apply_context(List<List<int>> alts, int field, int alias, int prec, int assoc) {
     for (int index in 0 .. alts.size()) {
         List<int> alt = alts[index];
         int cursor = 1;
         while (cursor + STRIDE <= alt.size()) {
-            if (alt[cursor + 1] < 0) {
+            if (field >= 0) {
                 alt[cursor + 1] = field;
             }
-            if (alt[cursor + 2] < 0) {
+            if (alias >= 0) {
+                // an alias on the reference wins over one inside the rule (bash: `_c_word` as variable_name)
                 alt[cursor + 2] = alias;
             }
-            if (alt[cursor + 3] == 0 && alt[cursor + 4] == 0 && (prec != 0 || assoc != 0)) {
-                alt[cursor + 3] = prec;
-                alt[cursor + 4] = assoc;
-            }
             cursor = cursor + STRIDE;
+        }
+        if (alt.size() > 1 && alt[alt.size() - 2] == 0) {
+            alt[alt.size() - 2] = prec;
+        }
+        if (alt.size() > 1 && alt[alt.size() - 1] == ASSOC_NONE) {
+            alt[alt.size() - 1] = assoc;
         }
     }
 }
@@ -581,11 +585,14 @@ pub Lang build(GRV_grammar.Grammar grammar) {
         int stands_for = -1;
         str written = grammar.external_values[i];
         if (written != "") {
-            for (int term in 1 .. lang.external_base) {
-                if (lang.symbol_name[term] == written && !lang.has_flag(term, F_NAMED)) {
-                    stands_for = term;
-                }
-            }
+            // the terminal written with exactly this STRING or PATTERN (`token.immediate` of it is another token)
+            str as_pattern = "(" + str(GRV_grammar.PATTERN) + " " + written + ")";
+            str as_string = "(" + str(GRV_grammar.STRING) + " " + written + ")";
+            stands_for = lang.terminal_ids.get(as_string).or(lang.terminal_ids.get(as_pattern).or(-1));
+        }
+        if (grammar.rule_index.contains(grammar.externals[i])) {
+            // an external that is also a rule (JavaScript's `escape_sequence`): the terminal of that rule
+            stands_for = lang.rule_symbol[grammar.rule_index.get(grammar.externals[i]).or(0)];
         }
         lang.external_terminal.push(stands_for);
     }
@@ -616,7 +623,7 @@ pub Lang build(GRV_grammar.Grammar grammar) {
     }
     for (int rule in 0 .. rules) {
         if (lang.rule_symbol[rule] >= lang.term_count) {
-            for (List<int> alt in lang.alternatives(grammar.rule_body[rule], -1, -1, 0, 0, 0)) {
+            for (List<int> alt in lang.alternatives(grammar.rule_body[rule], -1, -1, 0, 0, true, 0)) {
                 lang.add_production(lang.rule_symbol[rule], alt);
             }
         } else if (lang.rule_symbol[rule] < 0 && !lang.is_inlined[rule]) {
@@ -655,29 +662,22 @@ pub Lang build(GRV_grammar.Grammar grammar) {
             }
         }
     }
-    for (int symbol in lang.term_count .. lang.symbol_name.size()) {
-        str rule = lang.symbol_name[symbol];
-        for (List<str> entries in grammar.precedence_lists) {
-            if (entries.index_of(rule).or(-1) >= 0 && !lang.rule_prec.contains(symbol)) {
-                int id = -(NAME_PRECEDENCE + lang.precedence_ids.size());
-                if (lang.precedence_ids.contains(rule)) {
-                    id = lang.precedence_ids.get(rule).or(0);
-                } else {
-                    lang.precedence_ids.set(rule, id);
+    for (int list_index in 0 .. grammar.precedence_lists.size()) {
+        Map<int, int> positions = {};
+        for (int cursor in 0 .. grammar.precedence_lists[list_index].size()) {
+            str name = grammar.precedence_lists[list_index][cursor];
+            int entry = lang.precedence_ids.get(name).or(0);
+            if (grammar.precedence_rules[list_index][cursor]) {
+                entry = 0;
+                if (grammar.rule_index.contains(name)) {
+                    entry = lang.rule_symbol[grammar.rule_index.get(name).or(0)];
                 }
-                lang.rule_prec.set(symbol, id);
+            }
+            if (entry != 0 && !positions.contains(entry)) {
+                positions.set(entry, cursor);
             }
         }
-    }
-    for (str name in lang.precedence_ids.keys()) {
-        int id = lang.precedence_ids.get(name).or(0);
-        for (int list_index in 0 .. grammar.precedence_lists.size()) {
-            int cursor = grammar.precedence_lists[list_index].index_of(name).or(-1);
-            if (cursor >= 0 && !lang.prec_list_of.contains(id)) {
-                lang.prec_list_of.set(id, list_index);
-                lang.prec_position_of.set(id, cursor);
-            }
-        }
+        lang.prec_lists.push(positions);
     }
     return lang;
 }

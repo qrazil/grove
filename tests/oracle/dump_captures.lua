@@ -29,6 +29,8 @@ vim.treesitter.query.add_predicate("kind-eq?", function(match, _, _, pred)
   for i = 3, #pred do if pred[i] == node:type() then return true end end
   return false
 end, { force = true, all = true })
+-- only changes the language name of an injection
+vim.treesitter.query.add_directive("downcase!", function() end, { force = true })
 vim.treesitter.query.add_directive("make-range!", function(match, _, _, pred, metadata)
   local nodes_start, nodes_end = match[pred[3]], match[pred[4]]
   if type(nodes_start) == "table" then nodes_start = nodes_start[1] end
@@ -41,6 +43,7 @@ vim.treesitter.query.add_directive("make-range!", function(match, _, _, pred, me
 end, { force = true })
 -- names the language of an injection; it does not change what is captured
 vim.treesitter.query.add_directive("set-lang-from-mimetype!", function() end, { force = true })
+vim.treesitter.query.add_directive("set-lang-from-info-string!", function() end, { force = true })
 
 for line in io.lines(manifest) do
   local lang, query_file, path = line:match("^([^\t]+)\t([^\t]+)\t(.+)$")

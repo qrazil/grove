@@ -1,0 +1,70 @@
+/* Incremental reparse of JavaScript, TypeScript and TSX: typing in the middle of one fixture each, character by
+ * character, gives after every character the tree a parse from scratch gives, and reads fewer tokens. */
+
+import core.GRV_edit;
+import core.GRV_glr;
+import core.GRV_grammar;
+import core.GRV_lang;
+import core.GRV_lexer;
+import core.GRV_lr;
+import core.GRV_tree;
+import io;
+import tests.GRV_check;
+
+GRV_check.Check check = GRV_check.Check();
+
+str read_or_empty(str path) {
+    match (io.read(path)) {
+        case Ok(str text): {
+            return text;
+        }
+        case Err(io.Error failure): {
+            return "";
+        }
+    }
+}
+
+// type `added` before the first `anchor` of the fixture `path`
+void type_into(GRV_check.Check check, str language, str path, str anchor, str added) {
+    match (GRV_grammar.load(read_or_empty("tests/data/" + language + "/grammar.json"))) {
+        case Err(str reason): {
+            check.ok(language + ": " + reason, false);
+        }
+        case Ok(GRV_grammar.Grammar grammar): {
+            GRV_lexer.Lexer lexer = GRV_lexer.make(GRV_lr.build(GRV_lang.build(grammar)));
+            str source = read_or_empty(path);
+            int cursor = source.index_of(anchor).or(-1);
+            check.ok(language + ": the fixture has the anchor", cursor > 0);
+            GRV_tree.Tree tree = GRV_glr.parse(lexer, source);
+            int differing = 0;
+            int lexed = 0;
+            int lexed_fresh = 0;
+            for (int index in 0 .. added.size()) {
+                source = source.substr(0, cursor) + added.substr(index, index + 1) + source.substr(cursor, source.size());
+                GRV_edit.apply(tree, cursor, cursor, cursor + 1);
+                cursor = cursor + 1;
+                GRV_glr.Parser parser = GRV_glr.begin(lexer, source, Option<GRV_tree.Tree>.Some(tree));
+                parser.has_finished_after(9223372036854775807);
+                GRV_glr.Parser fresh = GRV_glr.begin(lexer, source, Option<GRV_tree.Tree>.None);
+                fresh.has_finished_after(9223372036854775807);
+                tree = parser.tree;
+                // recovery may depend on what was reused, so only texts without an error compare
+                if (!fresh.tree.has_errors()) {
+                    lexed = lexed + parser.lexed_tokens;
+                    lexed_fresh = lexed_fresh + fresh.lexed_tokens;
+                    if (tree.full() != fresh.tree.full()) {
+                        differing = differing + 1;
+                    }
+                }
+            }
+            check.ok(language + ": the finished text has no error", !tree.has_errors());
+            check.eq_int(language + ": texts whose incremental tree differs", differing, 0);
+            check.ok(language + ": fewer tokens read than from scratch", lexed < lexed_fresh);
+        }
+    }
+}
+
+type_into(check, "javascript", "tests/oracle/fixtures/javascript/hello.js", "  return lines;", "  const half = `${lines / 2}`\n");
+type_into(check, "typescript", "tests/oracle/fixtures/typescript/hello.ts", "  return lines;", "  const first: string | null = lines[0] ?? null\n");
+type_into(check, "tsx", "tests/oracle/fixtures/tsx/component.tsx", "      <p>", "      <b title=\"x\">{items.length} &amp; more</b>\n");
+check.finish();

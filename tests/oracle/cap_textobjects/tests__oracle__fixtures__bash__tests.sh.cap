@@ -1,0 +1,17 @@
+@@ bash tests/oracle/fixtures/bash/tests.sh
+comment.outer 0 0 0 19
+conditional.outer 1 0 7 2
+conditional.inner 1 3 1 33
+conditional.inner 2 4 2 13
+parameter.inner 2 9 2 13
+conditional.inner 3 0 5 0
+regex.inner 3 17 3 32
+conditional.inner 5 0 7 0
+parameter.inner 6 9 6 13
+parameter.inner 8 41 8 43
+regex.inner 9 9 9 19
+regex.inner 10 13 10 25
+conditional.outer 11 0 22 4
+parameter.inner 16 18 16 21
+parameter.inner 17 17 17 23
+parameter.inner 18 19 18 20

@@ -1,0 +1,4 @@
+@@ javascript tests/oracle/fixtures/javascript/semicolons.js
+injection.content 17 6 17 20
+injection.content 18 6 18 19
+injection.content 20 0 20 24

@@ -1,0 +1,3 @@
+Some <b>bold</b> and <a href="x" id=y>link</a><br/> end.  
+Hard break above, and a backslash\
+one here <!-- comment --> <?pi x?> <!DOCTYPE html> <![CDATA[ x ]]> a < b > c.

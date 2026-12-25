@@ -1,0 +1,9 @@
+@@ javascript tests/oracle/fixtures/javascript/semicolons.js
+fold 6 10 6 16
+fold 8 6 8 20
+fold 8 7 8 19
+fold 9 9 9 18
+fold 10 0 10 31
+fold 11 0 14 1
+fold 21 0 21 24
+fold 22 1 22 3

@@ -1,11 +1,14 @@
 /* The scanners grove has, by the name of the grammar. */
 
 import core.GRV_scan;
+import core.GRV_scan_bash;
 import core.GRV_scan_c_sharp;
 import core.GRV_scan_cpp;
 import core.GRV_scan_dockerfile;
 import core.GRV_scan_js;
 import core.GRV_scan_lua;
+import core.GRV_scan_markdown;
+import core.GRV_scan_markdown_inline;
 import core.GRV_scan_python;
 import core.GRV_scan_yaml;
 import core.GRV_scan_css;
@@ -17,6 +20,10 @@ import core.GRV_scan_xml;
 
 /// The external scanner for the grammar called `name`, if grove has one.
 pub Option<GRV_scan.Scanner> for_language(str name) {
+    if (name == "bash") {
+        GRV_scan.Scanner bash = GRV_scan_bash.BashScanner();
+        return Option<GRV_scan.Scanner>.Some(bash);
+    }
     if (name == "lua") {
         GRV_scan.Scanner lua = GRV_scan_lua.LuaScanner();
         return Option<GRV_scan.Scanner>.Some(lua);
@@ -34,6 +41,14 @@ pub Option<GRV_scan.Scanner> for_language(str name) {
         typescript.is_typescript = true;
         GRV_scan.Scanner typed = typescript;
         return Option<GRV_scan.Scanner>.Some(typed);
+    }
+    if (name == "markdown") {
+        GRV_scan.Scanner markdown = GRV_scan_markdown.MarkdownScanner();
+        return Option<GRV_scan.Scanner>.Some(markdown);
+    }
+    if (name == "markdown_inline") {
+        GRV_scan.Scanner inline = GRV_scan_markdown_inline.MarkdownInlineScanner();
+        return Option<GRV_scan.Scanner>.Some(inline);
     }
     if (name == "yaml") {
         GRV_scan.Scanner yaml = GRV_scan_yaml.YamlScanner();

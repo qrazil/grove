@@ -1,0 +1,7 @@
+@@ bash tests/oracle/fixtures/bash/expansions.sh
+injection.content 1 13 1 16
+injection.content 1 28 1 30
+injection.content 1 40 1 42
+injection.content 1 52 1 54
+injection.content 2 42 2 45
+injection.content 2 59 2 60

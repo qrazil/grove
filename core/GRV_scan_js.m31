@@ -1,96 +1,164 @@
-/* The external scanner of tree-sitter-javascript (scanner.c, 187 lines) and of tree-sitter-typescript
- * (common/scanner.h, 217 lines), rewritten as one type: they differ in a few places and `is_typescript`
- * picks. Neither keeps state.
+/* The external scanner of tree-sitter-javascript (src/scanner.c, commit
+ * 6fbef40512dcd9f0a61ce03a4c9ae7597b36ab5c) and of tree-sitter-typescript (common/scanner.h, commit
+ * 75b3874edb2dc714fb1fd77a32013d0f8699989f), both MIT (tests/data/javascript/LICENSE,
+ * tests/data/typescript/LICENSE), rewritten as one type: they differ in a few places and
+ * `is_typescript` picks. Neither keeps state.
  *
  * What a regular lexer cannot do: automatic semicolon insertion (a newline ends a statement unless the next
- * token cannot start one), the characters of a template string up to `${`, and a `?` that is a ternary and
- * not `?.` or `??`. Token indices: 0 automatic semicolon, 1 template chars, 2 ternary `?`, and for
- * TypeScript 3 `||` (only used as "a binary operator is valid here") and 4 the automatic semicolon of a
- * function signature (whose token, as in the original, is also index 0). */
+ * token cannot start one), the characters of a template string up to `${`, a `?` that is a ternary and
+ * not `?.` or `??`, `<!--` comments, and JSX text (blank lines between elements are not text).
+ *
+ * Token indices, the order of the grammar's `externals`: 0 automatic semicolon, 1 template chars, 2 ternary
+ * `?`, 3 HTML comment, 4 `||`, 5 escape sequence, 6 regex pattern (4 to 6 only matter as "valid"),
+ * 7 JSX text, and for TypeScript 8 the automatic semicolon of a function signature (whose token, as in the
+ * original, is also index 0) and 9 a marker of error recovery that is never produced. */
 
 import core.GRV_scan;
 
 const int AUTOMATIC_SEMICOLON = 0;
 const int TEMPLATE_CHARS = 1;
 const int TERNARY_QMARK = 2;
-const int BINARY_OPERATORS = 3;
-const int FUNCTION_SIGNATURE_AUTOMATIC_SEMICOLON = 4;
+const int HTML_COMMENT = 3;
+const int LOGICAL_OR = 4;
+const int ESCAPE_SEQUENCE = 5;
+const int REGEX_PATTERN = 6;
+const int JSX_TEXT = 7;
+const int FUNCTION_SIGNATURE_AUTOMATIC_SEMICOLON = 8;
+// what whitespace and comments say about a semicolon
+const int REJECT = 0;
+const int NO_NEWLINE = 1;
+const int ACCEPT = 2;
 
 pub type JsScanner {
     pub bool is_typescript = false;
+    // did this scan pass over a comment
+    bool has_scanned_comment = false;
+}
+
+/* Skip whitespace and comments. REJECT: a `/` that starts no comment. JavaScript, when not `is_consuming`, stops
+ * after a block comment: NO_NEWLINE if it was on one line. */
+int JsScanner.skip_blanks(GRV_scan.ScanLexer lexer, bool is_consuming) {
+    bool has_block_newline = false;
+    while (true) {
+        while (is_space(lexer.lookahead())) {
+            lexer.advance(true);
+        }
+        if (lexer.lookahead() != 47) {
+            return ACCEPT;
+        }
+        lexer.advance(true);
+        if (lexer.lookahead() == 47) {
+            lexer.advance(true);
+            while (lexer.lookahead() != 0 && lexer.lookahead() != 10 && (is_typescript || !is_line_separator(lexer.lookahead()))) {
+                lexer.advance(true);
+            }
+            has_scanned_comment = true;
+        } else if (lexer.lookahead() == 42) {
+            lexer.advance(true);
+            while (lexer.lookahead() != 0) {
+                if (lexer.lookahead() == 42) {
+                    lexer.advance(true);
+                    if (lexer.lookahead() == 47) {
+                        lexer.advance(true);
+                        if (!is_typescript) {
+                            has_scanned_comment = true;
+                            if (lexer.lookahead() != 47 && !is_consuming) {
+                                if (has_block_newline) {
+                                    return ACCEPT;
+                                }
+                                return NO_NEWLINE;
+                            }
+                        }
+                        break;
+                    }
+                } else {
+                    if (lexer.lookahead() == 10 || is_line_separator(lexer.lookahead())) {
+                        has_block_newline = true;
+                    }
+                    lexer.advance(true);
+                }
+            }
+        } else {
+            return REJECT;
+        }
+    }
 }
 
 // true: insert a semicolon here
 bool JsScanner.is_semicolon_here(GRV_scan.ScanLexer lexer, List<bool> valid) {
     lexer.mark_end();
-    bool is_scanning = true;
-    while (is_scanning) {
+    while (true) {
         int code = lexer.lookahead();
         if (code == 0) {
             return true;
+        }
+        if (!is_typescript && code == 47) {
+            int found = skip_blanks(lexer, false);
+            if (found == REJECT) {
+                return false;
+            }
+            if (found == ACCEPT && !valid[LOGICAL_OR] && lexer.lookahead() != 44 && lexer.lookahead() != 61) {
+                return true;
+            }
+            code = lexer.lookahead();
         }
         if (code == 125) {
             if (!is_typescript) {
                 return true;
             }
-            // in a typed context `({a}: T)` a semicolon before `}` would break the object pattern
+            // `type F = ({a}: {a: number}) => number`: no semicolon in an object pattern that a type follows
             lexer.advance(true);
             while (is_space(lexer.lookahead())) {
                 lexer.advance(true);
             }
-            return lexer.lookahead() != 58;
+            if (lexer.lookahead() == 58) {
+                return valid[LOGICAL_OR];
+            }
+            return true;
         }
-        if (is_typescript) {
-            if (!is_space(code)) {
-                return false;
-            }
-            if (code == 10) {
-                is_scanning = false;
-            } else {
-                lexer.advance(true);
-            }
-        } else if (code == 10) {
-            is_scanning = false;
-        } else if (!is_space(code)) {
+        if (code == 10 || (!is_typescript && is_line_separator(code))) {
+            break;
+        }
+        if (!is_space(code)) {
             return false;
-        } else {
-            lexer.advance(true);
         }
+        lexer.advance(true);
     }
     lexer.advance(true);
-    if (!did_scan_whitespace_and_comments(lexer)) {
+    if (skip_blanks(lexer, true) == REJECT) {
         return false;
     }
     int next = lexer.lookahead();
-    if (next == 44 || next == 46 || next == 59 || next == 42 || next == 37 || next == 62 || next == 60 || next == 61 || next == 63 || next == 94 || next == 124 || next == 38 || next == 47) {
+    // ` , : ; * % > < = ? ^ | & /
+    if (next == 96 || next == 44 || next == 58 || next == 59 || next == 42 || next == 37 || next == 62 || next == 60 || next == 61 || next == 63 || next == 94 || next == 124 || next == 38 || next == 47) {
         return false;
     }
-    if (is_typescript) {
-        if (next == 58) {
+    if (next == 46) {
+        if (is_typescript) {
             return false;
         }
-        if (next == 123) {
-            return !is_flag(valid, FUNCTION_SIGNATURE_AUTOMATIC_SEMICOLON);
-        }
-        if (next == 40 || next == 91) {
-            return !is_flag(valid, BINARY_OPERATORS);
-        }
-    } else if (next == 58 || next == 91 || next == 40) {
-        return false;
-    }
-    if (next == 43) {
+        // a decimal literal may follow
         lexer.advance(true);
-        return lexer.lookahead() == 43;
+        return is_digit(lexer.lookahead());
     }
-    if (next == 45) {
+    if (next == 40 || next == 91) {
+        // TypeScript: in a type (no binary operator valid) a `(` or `[` starts the next member
+        return is_typescript && !valid[LOGICAL_OR];
+    }
+    if (is_typescript && next == 123) {
+        return !valid[FUNCTION_SIGNATURE_AUTOMATIC_SEMICOLON];
+    }
+    if (next == 43 || next == 45) {
+        // before `++` and `--`, not before a binary operator
         lexer.advance(true);
-        return lexer.lookahead() == 45;
+        return lexer.lookahead() == next;
     }
     if (next == 33) {
         lexer.advance(true);
         return lexer.lookahead() != 61;
     }
     if (next == 105) {
+        // not before `in` and `instanceof`
         lexer.advance(true);
         if (lexer.lookahead() != 110) {
             return true;
@@ -106,9 +174,7 @@ bool JsScanner.is_semicolon_here(GRV_scan.ScanLexer lexer, List<bool> valid) {
             }
             lexer.advance(true);
         }
-        if (!is_alpha(lexer.lookahead())) {
-            return false;
-        }
+        return is_alpha(lexer.lookahead());
     }
     return true;
 }
@@ -146,22 +212,34 @@ bool JsScanner.is_ternary_here(GRV_scan.ScanLexer lexer) {
 }
 
 pub int JsScanner.scan(GRV_scan.ScanLexer lexer, List<bool> valid) {
-    if (is_flag(valid, TEMPLATE_CHARS)) {
-        if (is_flag(valid, AUTOMATIC_SEMICOLON)) {
+    if (valid[TEMPLATE_CHARS]) {
+        if (valid[AUTOMATIC_SEMICOLON]) {
             return -1;
         }
         return scan_template_chars(lexer);
-    } else if (is_flag(valid, AUTOMATIC_SEMICOLON) || (is_typescript && is_flag(valid, FUNCTION_SIGNATURE_AUTOMATIC_SEMICOLON))) {
+    }
+    // as in the original, the characters JSX text consumed before it was refused are not given back
+    if (valid[JSX_TEXT] && is_jsx_text(lexer)) {
+        return JSX_TEXT;
+    }
+    if (valid[AUTOMATIC_SEMICOLON] || (is_typescript && valid[FUNCTION_SIGNATURE_AUTOMATIC_SEMICOLON])) {
+        has_scanned_comment = false;
         if (is_semicolon_here(lexer, valid)) {
             return AUTOMATIC_SEMICOLON;
         }
-        if (is_flag(valid, TERNARY_QMARK) && lexer.lookahead() == 63 && is_ternary_here(lexer)) {
+        if (!has_scanned_comment && valid[TERNARY_QMARK] && lexer.lookahead() == 63 && is_ternary_here(lexer)) {
             return TERNARY_QMARK;
         }
         return -1;
     }
-    if (is_flag(valid, TERNARY_QMARK) && is_ternary_here(lexer)) {
-        return TERNARY_QMARK;
+    if (valid[TERNARY_QMARK]) {
+        if (is_ternary_here(lexer)) {
+            return TERNARY_QMARK;
+        }
+        return -1;
+    }
+    if (valid[HTML_COMMENT] && !valid[LOGICAL_OR] && !valid[ESCAPE_SEQUENCE] && !valid[REGEX_PATTERN]) {
+        return scan_html_comment(lexer);
     }
     return -1;
 }
@@ -176,7 +254,11 @@ pub void JsScanner.restore(bytes state) {
 
 /// C's iswspace for the code points that matter
 bool is_space(int code) {
-    return code == 32 || (code >= 9 && code <= 13) || code == 133 || code == 160 || code == 5760 || (code >= 8192 && code <= 8202 && code != 8199) || code == 8232 || code == 8233 || code == 8287 || code == 12288;
+    return code == 32 || (code >= 9 && code <= 13) || code == 133 || code == 5760 || (code >= 8192 && code <= 8202 && code != 8199) || code == 8232 || code == 8233 || code == 8287 || code == 12288;
+}
+
+bool is_line_separator(int code) {
+    return code == 8232 || code == 8233;
 }
 
 /// iswalpha: ASCII letters, and any other character that is not a space, a digit or ASCII punctuation (an approximation)
@@ -191,73 +273,69 @@ bool is_digit(int code) {
     return code >= 48 && code <= 57;
 }
 
-bool is_flag(List<bool> valid, int index) {
-    return index < valid.size() && valid[index];
-}
-
 // template characters: up to a backtick, `${` or a backslash; the token must not be empty
 int scan_template_chars(GRV_scan.ScanLexer lexer) {
     bool has_content = false;
     while (true) {
         lexer.mark_end();
         int code = lexer.lookahead();
-        if (code == 96) {
+        if (code == 0) {
+            return -1;
+        }
+        bool is_end = code == 96 || code == 92;
+        if (!is_end) {
+            lexer.advance(false);
+            is_end = code == 36 && lexer.lookahead() == 123;
+        }
+        if (is_end) {
             if (has_content) {
                 return TEMPLATE_CHARS;
             }
             return -1;
-        } else if (code == 0) {
-            return -1;
-        } else if (code == 36) {
-            lexer.advance(false);
-            if (lexer.lookahead() == 123) {
-                if (has_content) {
-                    return TEMPLATE_CHARS;
-                }
-                return -1;
-            }
-        } else if (code == 92) {
-            if (has_content) {
-                return TEMPLATE_CHARS;
-            }
-            return -1;
-        } else {
-            lexer.advance(false);
         }
         has_content = true;
     }
 }
 
-bool did_scan_whitespace_and_comments(GRV_scan.ScanLexer lexer) {
+// `<!--` or `-->` and the rest of the line
+int scan_html_comment(GRV_scan.ScanLexer lexer) {
+    while (is_space(lexer.lookahead())) {
+        lexer.advance(true);
+    }
+    str opening = "<!--";
+    if (lexer.lookahead() == 45) {
+        opening = "-->";
+    }
+    for (int index in 0 .. opening.size()) {
+        if (lexer.lookahead() != opening.byte_at(index)) {
+            return -1;
+        }
+        lexer.advance(false);
+    }
+    while (lexer.lookahead() != 0 && lexer.lookahead() != 10 && !is_line_separator(lexer.lookahead())) {
+        lexer.advance(false);
+    }
+    lexer.mark_end();
+    return HTML_COMMENT;
+}
+
+// characters up to `<`, `>`, `{`, `}` or `&`; not text if there is only blank space that begins with a line break
+bool is_jsx_text(GRV_scan.ScanLexer lexer) {
+    bool has_text = false;
+    bool is_at_newline = false;
     while (true) {
-        while (is_space(lexer.lookahead())) {
-            lexer.advance(true);
+        int code = lexer.lookahead();
+        if (code == 0 || code == 60 || code == 62 || code == 123 || code == 125 || code == 38) {
+            return has_text;
         }
-        if (lexer.lookahead() == 47) {
-            lexer.advance(true);
-            if (lexer.lookahead() == 47) {
-                lexer.advance(true);
-                while (lexer.lookahead() != 0 && lexer.lookahead() != 10) {
-                    lexer.advance(true);
-                }
-            } else if (lexer.lookahead() == 42) {
-                lexer.advance(true);
-                while (lexer.lookahead() != 0) {
-                    if (lexer.lookahead() == 42) {
-                        lexer.advance(true);
-                        if (lexer.lookahead() == 47) {
-                            lexer.advance(true);
-                            break;
-                        }
-                    } else {
-                        lexer.advance(true);
-                    }
-                }
-            } else {
-                return false;
-            }
+        if (code == 10) {
+            is_at_newline = true;
         } else {
-            return true;
+            is_at_newline = is_at_newline && is_space(code);
+            if (!is_at_newline) {
+                has_text = true;
+            }
         }
+        lexer.advance(false);
     }
 }

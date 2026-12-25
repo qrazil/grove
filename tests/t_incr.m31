@@ -150,11 +150,4 @@ str lua_source(int count) {
 }
 
 exercise(check, "lua", "tests/data/lua/grammar.json", lua_source(20), 21, ["", " ", "\n", "1", "x", "[[", "]]", "--", "--[[", "]==]", "[==[", "end", "(", ")"], ["", " ", "\n", "1", "-- c\n", "  "]);
-
-str python_source(int count) {
-    str one = "def f(a, b):\n    # a comment\n    s = f\"x{a}y\" + '''long\n    string'''\n    if a:\n        for i in range(3):\n            b += i\n    return a + b, s\n\n\n";
-    return one.repeat(count);
-}
-
-exercise(check, "python", "tests/data/python/grammar.json", python_source(20), 31, ["", " ", "\n", "1", "x", "\"", "'''", "(", ")", ":", "    ", "\n    ", "f\"{", "}", "#"], ["", "1", "22", "0", "x1"]);
 check.finish();

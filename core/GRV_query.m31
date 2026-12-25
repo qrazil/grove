@@ -12,6 +12,7 @@
  *   (#has-ancestor? @a type ...)  (#has-parent? @a type ...)  and their `not-` forms
  *   (#set! key value)  (#offset! @a rows cols rows cols)     directives
  *   (#trim! @a)        without its trailing blank lines (nvim's other arguments are not done)
+ *   (#set-lang-from-info-string! @a)  (#set-lang-from-mimetype! @a)   the property `injection.language-from` = a
  *   (ERROR)            the nodes where the parser recovered
  *
  * The tree a query sees is the visible one: hidden nodes (rules that start with `_`, repeats, inlined
@@ -284,6 +285,21 @@ int Query.new_item(int node, str field, int quantifier, int anchored) {
 }
 
 // quantifiers and captures after a pattern; returns the quantifier
+/* A capture on a group of several siblings belongs to the first of them, and when that one may be missing to
+ * the next as well (`((decorated_definition)? (function_definition)) @function.outer`), as in tree-sitter. */
+void Query.add_capture(int node, int capture) {
+    if (node_kind[node] != K_GROUP || node_items[node].size() < 2) {
+        node_captures[node].push(capture);
+        return;
+    }
+    for (int item in node_items[node]) {
+        add_capture(item_node[item], capture);
+        if (item_quantifier[item] != Q_OPTIONAL && item_quantifier[item] != Q_STAR) {
+            return;
+        }
+    }
+}
+
 int Query.parse_suffix(int node) {
     int quantifier = Q_ONE;
     while (!is_failed) {
@@ -295,7 +311,7 @@ int Query.parse_suffix(int node) {
         } else if (kind == T_PLUS) {
             quantifier = Q_PLUS;
         } else if (kind == T_CAPTURE) {
-            node_captures[node].push(capture_id(token_text[cursor]));
+            add_capture(node, capture_id(token_text[cursor]));
         } else {
             break;
         }
@@ -404,6 +420,9 @@ void Query.parse_predicate(int pattern) {
         }
     } else if (name == "trim!" && arguments.size() == 1) {
         pattern_trims[pattern] = capture_id(arguments[0]);
+    } else if (name.starts_with("set-lang-from-") && arguments.size() == 1) {
+        // nvim-treesitter's `#set-lang-from-info-string! @x` and `-mimetype!`: the text of @x names the language
+        properties[pattern].set("injection.language-from", arguments[0]);
     } else {
         if (name.contains("has-ancestor") || name.contains("has-parent")) {
             needs_ancestors = true;
@@ -801,7 +820,7 @@ List<List<Cap>> Run.match_node(int pattern_node, View view, List<str> ancestors)
             inner.push(type_name);
         }
         List<Cap> start_binding = [];
-        bindings = sequence(pattern_node, 0, kids, 0, start_binding, inner, -1, false);
+        bindings = sequence(pattern_node, 0, kids, 0, start_binding, inner, -1, false, false);
     }
     return with_captures(pattern_node, view, ancestors, bindings);
 }
@@ -823,8 +842,10 @@ List<List<Cap>> Run.with_captures(int pattern_node, View view, List<str> ancesto
     return out;
 }
 
-// the children `kids` matched by the items of `pattern_node` from item `item_number`, children from index `from`
-List<List<Cap>> Run.sequence(int pattern_node, int item_number, List<View> kids, int from, List<Cap> current, List<str> ancestors, int previous, bool is_repeating) {
+/* The children `kids` matched by the items of `pattern_node` from item `item_number`, children from index `from`.
+ * `is_strict`: the child before `from` was matched by the wildcard `_`, and then an anchor does not skip anonymous
+ * nodes either. */
+List<List<Cap>> Run.sequence(int pattern_node, int item_number, List<View> kids, int from, List<Cap> current, List<str> ancestors, int previous, bool is_repeating, bool is_strict) {
     List<int> items = query.node_items[pattern_node];
     List<List<Cap>> out = [];
     if (item_number == items.size()) {
@@ -843,13 +864,13 @@ List<List<Cap>> Run.sequence(int pattern_node, int item_number, List<View> kids,
     bool is_anchored = query.item_anchored[item] == 1;
     str field = query.item_field[item];
     if (is_repeating || quantifier == Q_OPTIONAL || quantifier == Q_STAR) {
-        for (List<Cap> rest in sequence(pattern_node, item_number + 1, kids, from, current, ancestors, previous, false)) {
+        for (List<Cap> rest in sequence(pattern_node, item_number + 1, kids, from, current, ancestors, previous, false, is_strict)) {
             out.push(rest);
         }
     }
     for (int index in from .. kids.size()) {
         // an anchored item, and the next round of a repeated one, must follow at once
-        if ((is_anchored || is_repeating) && index > from && is_named(kids[index - 1])) {
+        if ((is_anchored || is_repeating) && index > from && ((is_anchored && is_strict) || is_named(kids[index - 1]))) {
             break;
         }
         View kid = kids[index];
@@ -867,11 +888,11 @@ List<List<Cap>> Run.sequence(int pattern_node, int item_number, List<View> kids,
                 joined.push(cap);
             }
             if (quantifier == Q_STAR || quantifier == Q_PLUS) {
-                for (List<Cap> more in sequence(pattern_node, item_number, kids, index + 1, joined, ancestors, index, true)) {
+                for (List<Cap> more in sequence(pattern_node, item_number, kids, index + 1, joined, ancestors, index, true, wanted_kind == K_WILD_ANY)) {
                     out.push(more);
                 }
             }
-            for (List<Cap> rest in sequence(pattern_node, item_number + 1, kids, index + 1, joined, ancestors, index, false)) {
+            for (List<Cap> rest in sequence(pattern_node, item_number + 1, kids, index + 1, joined, ancestors, index, false, wanted_kind == K_WILD_ANY)) {
                 out.push(rest);
             }
         }
@@ -1092,11 +1113,12 @@ int Run.stop_for(int pattern, int capture, int start, int stop) {
         if (code == 10) {
             end_at = cursor - 1;
         } else if (code != 32 && (code < 9 || code > 13)) {
-            break;
+            return end_at;
         }
         cursor = cursor - 1;
     }
-    return end_at;
+    // all blank: nvim skips a range that would end before it starts
+    return stop;
 }
 
 // a pattern that only checks the type: its captures without building a match
@@ -1201,7 +1223,7 @@ void Run.run_sequences(List<View> kids, List<str> ancestors, str parent_type) {
     inner.push(parent_type);
     for (int pattern in query.sequences) {
         List<Cap> empty = [];
-        for (List<Cap> binding in sequence(query.pattern_root[pattern], 0, kids, 0, empty, inner, -1, false)) {
+        for (List<Cap> binding in sequence(query.pattern_root[pattern], 0, kids, 0, empty, inner, -1, false, false)) {
             emit(pattern, binding);
         }
     }
@@ -1273,6 +1295,19 @@ pub List<int> ancestry(GRV_tree.Tree tree, int position) {
                 is_going = true;
                 break;
             }
+        }
+    }
+    return out;
+}
+
+/// The byte ranges of the named children of `node`, which spans [start, stop): start, stop, start, stop, ...
+pub List<int> named_kid_ranges(GRV_tree.Tree tree, int node, int start, int stop) {
+    Run runner = Run(Query(), tree, tree.lang, "");
+    List<int> out = [];
+    for (View kid in runner.kids_in(View(node, start, stop, -1, -1, []), start, stop)) {
+        if (runner.is_named(kid)) {
+            out.push(kid.start);
+            out.push(kid.stop);
         }
     }
     return out;

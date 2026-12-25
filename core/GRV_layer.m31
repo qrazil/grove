@@ -1,0 +1,200 @@
+/* A layer: a piece of a document in another language (the inline content of a markdown paragraph, a fenced code
+ * block, a `<script>`), with a tree of its own.
+ *
+ * tree-sitter parses such a piece with the lexer restricted to "included ranges" of the document, and jumps over
+ * what lies between them (the `> ` of a quoted paragraph's second line belongs to the outer tree). Here the bytes
+ * of the ranges are joined into one text, which any grammar parses as it is; offsets in it are mapped back to the
+ * document. Tokens come out the same, because the jump is invisible to tree-sitter's lexer too. */
+
+import core.GRV_edit;
+import core.GRV_glr;
+import core.GRV_lexer;
+import core.GRV_tree;
+
+pub type Layer {
+    pub str language;
+    /// the document's byte ranges [starts[i], stops[i]), in order; joined they are `text`
+    pub List<int> starts;
+    pub List<int> stops;
+    pub str text;
+    /// how many layers it is inside of
+    pub int depth = 0;
+    /// the search for layers that last took this one over (so that two pieces do not share it)
+    pub int taken_by = 0;
+    pub Option<GRV_tree.Tree> tree = Option<GRV_tree.Tree>.None;
+    /// the tree does not describe `text` yet: it has to be parsed, or reparsed after an edit
+    pub bool is_stale = true;
+    Option<GRV_glr.Parser> parser = Option<GRV_glr.Parser>.None;
+    int live_nodes = 0;
+}
+
+/// The document offset where something that starts at `offset` of the layer's text starts.
+pub int Layer.start_in_document(int offset) {
+    int left = offset;
+    for (int index in 0 .. starts.size()) {
+        int length = stops[index] - starts[index];
+        if (left < length) {
+            return starts[index] + left;
+        }
+        left = left - length;
+    }
+    return stops[stops.size() - 1];
+}
+
+/// The document offset where something that ends at `offset` of the layer's text ends.
+pub int Layer.stop_in_document(int offset) {
+    int left = offset;
+    for (int index in 0 .. starts.size()) {
+        int length = stops[index] - starts[index];
+        if (left <= length) {
+            return starts[index] + left;
+        }
+        left = left - length;
+    }
+    return stops[stops.size() - 1];
+}
+
+/// The offset in the layer's text of the first byte of it that is at `position` of the document or after.
+pub int Layer.offset_of(int position) {
+    int before = 0;
+    for (int index in 0 .. starts.size()) {
+        if (position <= starts[index]) {
+            return before;
+        }
+        if (position < stops[index]) {
+            return before + position - starts[index];
+        }
+        before = before + stops[index] - starts[index];
+    }
+    return before;
+}
+
+/// Does the layer have bytes in [from, upto) of the document.
+pub bool Layer.is_meeting(int from, int upto) {
+    return starts[0] < upto && stops[stops.size() - 1] > from;
+}
+
+/// Add the document ranges of the bytes [from, upto) of the layer's text to `out_starts` and `out_stops`.
+pub void Layer.add_ranges(int from, int upto, List<int> out_starts, List<int> out_stops) {
+    int before = 0;
+    for (int index in 0 .. starts.size()) {
+        int length = stops[index] - starts[index];
+        int low = from - before;
+        int high = upto - before;
+        if (low < 0) {
+            low = 0;
+        }
+        if (high > length) {
+            high = length;
+        }
+        if (low < high) {
+            out_starts.push(starts[index] + low);
+            out_stops.push(starts[index] + high);
+        }
+        before = before + length;
+    }
+}
+
+/// The text becomes `changed`: the tree is moved over the one stretch that differs, and is to be reparsed.
+pub void Layer.change_text(str changed) {
+    if (changed == text) {
+        return;
+    }
+    int shorter = text.size();
+    if (changed.size() < shorter) {
+        shorter = changed.size();
+    }
+    int same = 0;
+    while (same < shorter && text.byte_at(same) == changed.byte_at(same)) {
+        same = same + 1;
+    }
+    int tail = 0;
+    while (tail < shorter - same && text.byte_at(text.size() - 1 - tail) == changed.byte_at(changed.size() - 1 - tail)) {
+        tail = tail + 1;
+    }
+    match (tree) {
+        case Some(GRV_tree.Tree old): {
+            GRV_edit.apply(old, same, text.size() - tail, changed.size() - tail);
+        }
+        case None: {
+        }
+    }
+    text = changed;
+    is_stale = true;
+    parser = Option<GRV_glr.Parser>.None;
+}
+
+/** The document's bytes [start, old_end) became [start, new_end) of `document`: move the ranges, and the tree if the
+ * edit is inside one of them, so that the layer goes on answering until it is reparsed. False if the edit crosses the
+ * edge of a range: then the layer is to be dropped. */
+pub bool Layer.did_follow_edit(int start, int old_end, int new_end, str document) {
+    int delta = new_end - old_end;
+    bool is_inside = false;
+    for (int index in 0 .. starts.size()) {
+        if (stops[index] < start) {
+            continue;
+        }
+        if (starts[index] > old_end) {
+            starts[index] = starts[index] + delta;
+            stops[index] = stops[index] + delta;
+        } else if (!is_inside && starts[index] <= start && old_end <= stops[index]) {
+            stops[index] = stops[index] + delta;
+            is_inside = true;
+        } else if (stops[index] == start) {
+            continue;
+        } else if (starts[index] == old_end) {
+            starts[index] = starts[index] + delta;
+            stops[index] = stops[index] + delta;
+        } else {
+            return false;
+        }
+    }
+    if (is_inside) {
+        change_text(text_of(document, starts, stops));
+    }
+    return true;
+}
+
+/// Parse for about `budget_ns`; true when the tree describes the text.
+pub bool Layer.has_parsed_after(GRV_lexer.Lexer lexer, int budget_ns) {
+    if (!is_stale) {
+        return true;
+    }
+    match (parser) {
+        case None: {
+            parser = Option<GRV_glr.Parser>.Some(GRV_glr.begin(lexer, text, tree));
+        }
+        case Some(GRV_glr.Parser started): {
+        }
+    }
+    match (parser) {
+        case None: {
+            return false;
+        }
+        case Some(GRV_glr.Parser running): {
+            if (!running.has_finished_after(budget_ns)) {
+                return false;
+            }
+            GRV_tree.Tree made = running.tree;
+            if (live_nodes == 0) {
+                live_nodes = made.arena_size();
+            } else if (made.arena_size() > live_nodes * 4 + 20000) {
+                made = made.compact();
+                live_nodes = made.arena_size();
+            }
+            tree = Option<GRV_tree.Tree>.Some(made);
+            parser = Option<GRV_glr.Parser>.None;
+            is_stale = false;
+            return true;
+        }
+    }
+}
+
+/// The document's bytes a list of ranges holds, joined.
+pub str text_of(str document, List<int> starts, List<int> stops) {
+    List<str> parts = [];
+    for (int index in 0 .. starts.size()) {
+        parts.push(document.substr(starts[index], stops[index]));
+    }
+    return parts.join("");
+}

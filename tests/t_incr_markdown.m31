@@ -1,0 +1,56 @@
+/* Incremental reparse of markdown's two grammars: after an edit in the middle, and after its undo, the tree must be the
+ * one a parse from scratch gives, with far fewer tokens read. (The random edits of t_incr are for the joint phase.) */
+
+import core.GRV_edit;
+import core.GRV_glr;
+import core.GRV_grammar;
+import core.GRV_lang;
+import core.GRV_lexer;
+import core.GRV_lr;
+import core.GRV_tree;
+import io;
+import tests.GRV_check;
+
+GRV_check.Check check = GRV_check.Check();
+
+str read_or_empty(str path) {
+    match (io.read(path)) {
+        case Ok(str text): {
+            return text;
+        }
+        case Err(io.Error failure): {
+            return "";
+        }
+    }
+}
+
+// replace `removed` bytes at `at` by `added` in `source` and compare; then undo and compare
+void exercise(GRV_check.Check check, str language, str source, int place, int removed, str added, bool is_reusing) {
+    match (GRV_grammar.load(read_or_empty("tests/data/" + language + "/grammar.json"))) {
+        case Err(str reason): {
+            check.ok(language + ": " + reason, false);
+        }
+        case Ok(GRV_grammar.Grammar grammar): {
+            GRV_lexer.Lexer lexer = GRV_lexer.make(GRV_lr.build(GRV_lang.build(grammar)));
+            str changed = source.substr(0, place) + added + source.substr(place + removed, source.size());
+            GRV_tree.Tree tree = GRV_glr.parse(lexer, source);
+            GRV_edit.apply(tree, place, place + removed, place + added.size());
+            GRV_glr.Parser parser = GRV_glr.begin(lexer, changed, Option<GRV_tree.Tree>.Some(tree));
+            parser.has_finished_after(9223372036854775807);
+            GRV_glr.Parser fresh = GRV_glr.begin(lexer, changed, Option<GRV_tree.Tree>.None);
+            fresh.has_finished_after(9223372036854775807);
+            check.eq_str(language + ": the edited tree", parser.tree.full(), fresh.tree.full());
+            // (inline content is ambiguous to its end, and what was built while versions competed is never reused)
+            check.ok(language + ": reads under a third of the tokens (" + str(parser.lexed_tokens) + " of " + str(fresh.lexed_tokens) + ")", !is_reusing || parser.lexed_tokens * 3 < fresh.lexed_tokens);
+            GRV_edit.apply(parser.tree, place, place + added.size(), place + removed);
+            check.eq_str(language + ": after the undo", GRV_glr.reparse(lexer, source, parser.tree).full(), GRV_glr.parse(lexer, source).full());
+        }
+    }
+}
+
+str fixture = read_or_empty("tests/oracle/fixtures/markdown/quotes.md") + "\n" + read_or_empty("tests/oracle/fixtures/markdown/tables.md") + "\n";
+str blocks = fixture.repeat(6);
+exercise(check, "markdown", blocks, blocks.size() / 2, 0, "x", true);
+str line = "Some *emphasis*, `code` and a [link](x.md) with **strong** text; ";
+exercise(check, "markdown_inline", line.repeat(12), line.size() * 6 + 3, 0, "y", false);
+check.finish();

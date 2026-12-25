@@ -21,10 +21,13 @@ case "$lang" in
     go) pattern='*.go' ;;
     c_sharp) pattern='*.cs' ;;
     lua) pattern='*.lua' ;;
+    bash) pattern='*.sh' ;;
     m31) pattern='*.m31' ;;
     python) pattern='*.py' ;;
+    markdown | markdown_inline) pattern='*.md' ;;
     javascript) pattern='*.js' ;;
     typescript) pattern='*.ts' ;;
+    tsx) pattern='*.tsx' ;;
     yaml) pattern='*.y*ml' ;;
     ini) pattern='*.ini' ;;
     diff) pattern='*.patch' ;;

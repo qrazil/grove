@@ -34,8 +34,8 @@ pub const int GOTO = 3;
 pub const int ACTION_SPAN = 16777216;
 const int ITEM_SPAN = 64;
 const int WORD_BITS = 62;
-/// the precedence of a shift that no step before the dot gives
-const int LOWEST_PRECEDENCE = -500000000;
+// the position of what is not in a list of precedences
+const int NOWHERE = 1000000000;
 const int STATE_GROWTH = 16;
 const int STATE_CAP = 40000;
 
@@ -585,97 +585,129 @@ bool Gen.is_name(int value) {
     return value <= -1000000000;
 }
 
-/* The precedence an item of production `prod` has in a conflict: the named one it is written with, else
- * the one its rule has by being listed in `precedences`, else the integer or none. */
-int Gen.item_precedence(int prod, int step_prec) {
-    if (is_name(step_prec)) {
-        return step_prec;
+/* > 0 if a binds tighter than b, < 0 if looser, 0 if equal or incomparable: tree-sitter's compare_precedence.
+ * Each side is a precedence and the rules (symbols) it comes from. Two numbers compare as numbers (none is 0).
+ * Otherwise the first list of `precedences` with an entry for each side decides, an entry being a named
+ * precedence or a rule; a name and a number that no list relates are equal. */
+int Gen.compare_precedence(int left, List<int> left_rules, int right, List<int> right_rules) {
+    if (!is_name(left) && !is_name(right) && (left != 0 || right != 0)) {
+        return left - right;
     }
-    return lang.rule_prec.get(lang.prod_lhs[prod]).or(step_prec);
-}
-
-// > 0 if a binds tighter than b, < 0 if looser, 0 if equal or incomparable
-int Gen.compare_precedence(int left, int right) {
-    if (left == right) {
-        return 0;
-    }
-    if (is_name(left) && is_name(right)) {
-        int list_left = lang.prec_list_of.get(left).or(-1);
-        int list_right = lang.prec_list_of.get(right).or(-2);
-        if (list_left == list_right) {
-            return lang.prec_position_of.get(right).or(0) - lang.prec_position_of.get(left).or(0);
+    for (Map<int, int> positions in lang.prec_lists) {
+        int left_at = positions.get(left).or(NOWHERE);
+        for (int rule in left_rules) {
+            left_at = smaller(left_at, positions.get(rule).or(NOWHERE));
         }
-        return 0;
-    }
-    // a name and a number do not compare, as in tree-sitter (SQL's `is_not`, a plain left, against `unary_not`)
-    if ((is_name(left) && right != LOWEST_PRECEDENCE) || (is_name(right) && left != LOWEST_PRECEDENCE)) {
-        return 0;
-    }
-    if (is_name(left)) {
-        return 1;
-    }
-    if (is_name(right)) {
-        return -1;
-    }
-    if (left > right) {
-        return 1;
-    }
-    return -1;
-}
-
-// the actions that survive for one lookahead, as packed action ints
-List<int> Gen.resolve(int shift_to, int shift_prec, List<int> reduces) {
-    List<int> alive = [];
-    killers = [];
-    for (int i in 0 .. reduces.size()) {
-        int prod = reduces[i];
-        int prec = 0;
-        if (lang.prod_length[prod] > 0) {
-            prec = lang.step_prec[lang.prod_start[prod] + lang.prod_length[prod] - 1];
+        int right_at = NOWHERE;
+        if (right != left) {
+            right_at = positions.get(right).or(NOWHERE);
         }
-        bool is_beaten = false;
-        for (int j in 0 .. reduces.size()) {
-            int other = reduces[j];
-            if (other != prod && lang.prod_length[other] > 0) {
-                int other_prec = lang.step_prec[lang.prod_start[other] + lang.prod_length[other] - 1];
-                if (compare_precedence(other_prec, prec) > 0) {
-                    is_beaten = true;
-                    killers.push(other);
-                }
+        for (int rule in right_rules) {
+            if (!left_rules.contains(rule)) {
+                right_at = smaller(right_at, positions.get(rule).or(NOWHERE));
             }
         }
-        if (!is_beaten) {
-            alive.push(prod);
+        if (left_at < NOWHERE && right_at < NOWHERE) {
+            return right_at - left_at;
         }
     }
-    bool is_shift_alive = shift_to >= 0;
+    return 0;
+}
+
+/* The precedence of an item is that of the step before its dot; an item with the dot at the start has none. */
+int Gen.item_precedence(int prod, int dot) {
+    if (dot == 0) {
+        return 0;
+    }
+    return lang.step_prec[lang.prod_start[prod] + dot - 1];
+}
+
+/* The actions that survive for the lookahead `term`, as packed action ints, decided as tree-sitter's
+ * build_tables does: among reductions the ones of the highest precedence; between a shift and the
+ * reductions left, the precedence of every kernel item that leads to the shift, then the associativity of
+ * the reductions. What stays undecided is a fork. */
+List<int> Gen.resolve(List<int> items, int term, int shift_to, List<int> reduces) {
+    killers = [];
     List<int> kept = [];
-    for (int prod in alive) {
-        int prec = 0;
+    List<int> kept_rules = [];
+    int kept_prec = 0;
+    bool has_left = false;
+    bool has_right = false;
+    bool has_none = false;
+    for (int prod in reduces) {
+        int prec = item_precedence(prod, lang.prod_length[prod]);
+        int order = 0;
+        if (kept.size() > 0) {
+            order = compare_precedence(prec, [lang.prod_lhs[prod]], kept_prec, kept_rules);
+        }
+        if (order < 0) {
+            for (int winner in kept) {
+                killers.push(winner);
+            }
+            continue;
+        }
+        if (order > 0) {
+            killers.push(prod);
+            kept = [];
+            kept_rules = [];
+            has_left = false;
+            has_right = false;
+            has_none = false;
+        }
+        kept.push(prod);
+        kept_prec = prec;
+        kept_rules.push(lang.prod_lhs[prod]);
         int assoc = GRV_lang.ASSOC_NONE;
         if (lang.prod_length[prod] > 0) {
-            int last = lang.prod_start[prod] + lang.prod_length[prod] - 1;
-            prec = item_precedence(prod, lang.step_prec[last]);
-            assoc = lang.step_assoc[last];
+            assoc = lang.step_assoc[lang.prod_start[prod] + lang.prod_length[prod] - 1];
         }
-        if (shift_to >= 0) {
-            int order = compare_precedence(prec, shift_prec);
-            if (order > 0 || (order == 0 && assoc == GRV_lang.ASSOC_LEFT)) {
-                is_shift_alive = false;
-                killers.push(prod);
-                kept.push(prod);
-            } else if (order < 0 || (order == 0 && assoc == GRV_lang.ASSOC_RIGHT)) {
-                table.resolved = table.resolved + 1;
-            } else {
-                // a repeat's `aux -> aux aux` is ambiguous by construction: reduce, so the stack stays shallow
-                if (lang.has_flag(lang.prod_lhs[prod], GRV_lang.F_AUX)) {
-                    is_shift_alive = false;
-                    table.repeat_ties = table.repeat_ties + 1;
-                }
-                kept.push(prod);
+        has_left = has_left || assoc == GRV_lang.ASSOC_LEFT;
+        has_right = has_right || assoc == GRV_lang.ASSOC_RIGHT;
+        has_none = has_none || assoc == GRV_lang.ASSOC_NONE;
+    }
+    bool is_shift_alive = shift_to >= 0;
+    if (is_shift_alive && kept.size() > 0) {
+        bool is_more = false;
+        bool is_less = false;
+        // a repeat's `aux -> aux aux` is ambiguous by construction: reduce, so the stack stays shallow
+        bool is_repeat = lang.has_flag(kept_rules[0], GRV_lang.F_AUX);
+        for (int rule in kept_rules) {
+            is_repeat = is_repeat && rule == kept_rules[0];
+        }
+        for (int item in items) {
+            int prod = item / ITEM_SPAN;
+            int dot = item % ITEM_SPAN;
+            if (dot == 0 || dot == lang.prod_length[prod]) {
+                continue;
             }
-        } else {
-            kept.push(prod);
+            int symbol = lang.step_symbol[lang.prod_start[prod] + dot];
+            if (symbol != term && (symbol < term_count || !has_bit(first, nonterminal_index(symbol) * width, term))) {
+                continue;
+            }
+            is_repeat = is_repeat && lang.prod_lhs[prod] == kept_rules[0];
+            int order = compare_precedence(item_precedence(prod, dot), [lang.prod_lhs[prod]], kept_prec, kept_rules);
+            is_more = is_more || order > 0;
+            is_less = is_less || order < 0;
+        }
+        if (is_repeat) {
+            is_shift_alive = false;
+            table.repeat_ties = table.repeat_ties + 1;
+        } else if (is_more && !is_less) {
+            kept = [];
+        } else if (is_less && !is_more) {
+            is_shift_alive = false;
+        } else if (!is_more && has_left && !has_right && !has_none) {
+            is_shift_alive = false;
+        } else if (!is_more && has_right && !has_left && !has_none) {
+            kept = [];
+        }
+        if (!is_repeat && (kept.size() == 0 || !is_shift_alive)) {
+            table.resolved = table.resolved + 1;
+        }
+        if (!is_shift_alive) {
+            for (int winner in kept) {
+                killers.push(winner);
+            }
         }
     }
     List<int> out = [];
@@ -697,7 +729,6 @@ void Gen.build_actions() {
         List<int> items = kernel[state];
         List<int> nts = closure_nts(items);
         Map<int, int> shift_to = {};
-        Map<int, int> shift_prec = {};
         Map<int, List<int>> reduces = {};
         List<int> terms = [];
         List<int> packed = [];
@@ -729,35 +760,9 @@ void Gen.build_actions() {
                 int symbol = lang.step_symbol[cursor];
                 if (symbol < term_count) {
                     int target = edge_map.get(symbol).or(-1);
-                    /* tree-sitter takes the precedence of the step before the dot; an item with the dot at
-                     * the start has none, so a shift that only comes from the closure never beats a
-                     * reduction (measured on Python: `print(x)` is a call, `print "x"` a statement) */
-                    int value = LOWEST_PRECEDENCE;
-                    if (dot > 0) {
-                        value = item_precedence(prod, lang.step_prec[cursor]);
-                    }
                     if (!shift_to.contains(symbol)) {
                         terms.push(symbol);
                         shift_to.set(symbol, target);
-                        shift_prec.set(symbol, value);
-                    } else if (compare_precedence(value, shift_prec.get(symbol).or(0)) > 0) {
-                        shift_prec.set(symbol, value);
-                    }
-                }
-            }
-        }
-        // a kernel item also gives its precedence to every terminal that can start the symbol after its dot
-        for (int item in items) {
-            int prod = item / ITEM_SPAN;
-            int dot = item % ITEM_SPAN;
-            if (dot < lang.prod_length[prod]) {
-                int cursor = lang.prod_start[prod] + dot;
-                int symbol = lang.step_symbol[cursor];
-                if (symbol >= term_count) {
-                    for (int term in 1 .. term_count) {
-                        if (has_bit(first, nonterminal_index(symbol) * width, term) && shift_to.contains(term) && compare_precedence(item_precedence(prod, lang.step_prec[cursor]), shift_prec.get(term).or(0)) > 0) {
-                            shift_prec.set(term, item_precedence(prod, lang.step_prec[cursor]));
-                        }
                     }
                 }
             }
@@ -790,7 +795,7 @@ void Gen.build_actions() {
             }
         }
         for (int term in terms) {
-            List<int> chosen = resolve(shift_to.get(term).or(-1), shift_prec.get(term).or(0), reduces.get(term).or([]));
+            List<int> chosen = resolve(items, term, shift_to.get(term).or(-1), reduces.get(term).or([]));
             if (is_measuring) {
                 for (int prod in killers) {
                     // a repeat's own tie is always settled the same way
@@ -851,6 +856,13 @@ void Gen.add_reduce(Map<int, List<int>> reduces, List<int> terms, Map<int, int> 
     if (!list.contains(prod)) {
         list.push(prod);
     }
+}
+
+int smaller(int left, int right) {
+    if (left < right) {
+        return left;
+    }
+    return right;
 }
 
 // the place of `item` in the sorted kernel `items`, or -1

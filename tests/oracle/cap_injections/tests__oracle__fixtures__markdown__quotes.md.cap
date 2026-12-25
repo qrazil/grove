@@ -1,0 +1,9 @@
+@@ markdown tests/oracle/fixtures/markdown/quotes.md
+injection.content 0 2 2 16
+injection.content 4 4 6 17
+injection.content 8 4 9 11
+injection.content 11 2 11 6
+injection.content 13 4 13 22
+injection.content 14 2 14 6
+injection.content 15 2 15 6
+injection.content 16 4 18 13

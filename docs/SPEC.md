@@ -1451,16 +1451,17 @@ pattern number, without duplicates. Supported syntax:
 - node patterns `(type ...)`, anonymous tokens `"text"`, wildcards `(_)` (named) and `_` (any), `(ERROR)`;
 - fields `field: pattern` and negated fields `!field`;
 - captures `@name` (several per node), alternations `[ ... ]`, groups of siblings `( (a) (b) )` (a plain
-  group is spliced into the parent's children; a quantified or captured group of several nodes is not
-  supported), quantifiers `? * +`, anchors `.` (first child, last child, immediate sibling; anonymous
-  nodes are skipped);
+  group is spliced into the parent's children; a quantified group of several nodes is not
+  supported; a capture on a plain group is on its first sibling, and on the next too while that one is optional),
+  quantifiers `? * +`, anchors `.` (first child, last child, immediate sibling; anonymous nodes are skipped,
+  except right after a child matched by `_`);
 - predicates `#eq?` `#not-eq?` `#any-eq?` `#match?` `#not-match?` `#lua-match?` `#not-lua-match?`
   `#any-of?` `#not-any-of?` `#has-ancestor?` `#has-parent?` and their `not-` forms (against a capture or a
   string, as the arguments say); an unknown predicate is true;
 - directives `#set!` (kept per pattern in `Query.properties`) and `#offset!` (the four deltas are
   reported on each `Found`; the caller applies them as nvim does).
 
-Not supported: quantified or captured multi-node groups, `#is?`/`#is-not?`, `(MISSING ...)` (not tested), supertype
+Not supported: quantified multi-node groups, `#is?`/`#is-not?`, `(MISSING ...)` (not tested), supertype
 subtyping (`(expression/identifier)`), predicates written with a different arity than nvim's, and
 `; inherits` / `; extends` (the caller concatenates files).
 
@@ -1568,6 +1569,19 @@ the Rust enum) was tried and removed: it fixed the arrow classes by accident and
 cases. TypeScript, Kotlin and the other LALR-fallback grammars still show their old extra classes; they
 are compared against LALR tables, which have spurious forks of their own.
 
+**Superseded.** The rules inferred here and in section 16.2 point 4 (a listed rule's named precedence, a name above every integer, a
+shift taking the precedence of the step after the dot) are replaced by tree-sitter's own procedure
+(`Gen.resolve`, `Gen.compare_precedence`):
+
+- the precedence of an item is that of the step *before* its dot; an item with the dot at the start has none;
+- each side of a comparison is a precedence *and* the rules it comes from. Two numbers compare as numbers.
+  Otherwise the first `precedences` list that has an entry for each side, a name or a rule, decides; a
+  name and a number that no list relates are equal;
+- a shift can come from several kernel items. It wins if some of them are above the reduction and none below,
+  loses in the opposite case; if all are equal, the associativity of the reductions decides, if they agree;
+- when productions are flattened, the last step of a `PREC` that is followed by something has the precedence around
+  the `PREC`, and inlining a rule gives the reference's precedence to the last step only.
+
 ### 19.3 The narrower conflict mask: tried, not kept
 
 Restricting the LR(1) split to terminals whose conflicting states carry a precedence, an associativity or a
@@ -1670,6 +1684,32 @@ yet investigated, to be found before this is on the key path),
 `highlights` of 60 rows 0.7 ms, `edit` 1.4 ms, reparse after one edit 0.2 ms in 1 tick; Lua 712 lines: 125 ms
 for the tables, 30 ticks, `highlights` of 60 rows 1.8 ms, reparse after an edit 3.9 ms (10 000-node tree,
 89 tokens lexed; the same as the parser alone, not a regression).
+
+### 20.3a Layers: other languages inside a document
+
+`GRV_layer` and the layer part of `GRV_med`, built for markdown (inline content, fenced code) and used by any language
+that has an injections query (`add_queries(language, "injections", text)`) and whose injected languages were added.
+
+- **Included ranges by joining.** Where tree-sitter restricts the lexer to ranges of the document, a layer joins the bytes
+  of its ranges into a text of its own, parses that like any document and maps offsets back. The ranges are the
+  `@injection.content` node without its named children (`> ` in a quoted paragraph), with them under
+  `injection.include-children`; `#offset!` applies; `injection.combined` makes one layer of all pieces of a pattern.
+- **Language names** come from `injection.language` (property or capture) or a `#set-lang-from-info-string!` /
+  `#set-lang-from-mimetype!` directive (the text of its capture), through a table of aliases (`js`, `py`, `sh`, ...).
+- **Only what is visible.** The window is the last `highlights` call's rows and as many again on both sides; before the
+  first call, rows 0 to 60. `did_tick` finds and parses layers after the document's own parse; asking for rows not
+  covered queues the search again, and the version goes up when it changed something. Layers go 3 deep.
+- **Edits.** Ranges move with an edit at once, so old layers go on answering. The next search takes a layer over if language
+  and text (or start) are the same; a changed text is moved over its one differing stretch and reparsed incrementally.
+- `highlights` returns the document's spans, then each layer's, outer first: paint in order.
+
+Known differences in `markdown_inline`, where most punctuation may or may not open something and the choice depends on
+which versions are given up: `![ref image][img], [a [nested] b](<x y>).` is one image to grove, an image and a link
+text to tree-sitter; after several other emphases in a paragraph, a last ` and *a **b** c*` is strong text inside
+emphasis to grove, only the strong text to tree-sitter (alone, both read it as grove does); a line with some twenty
+openers that never close gives ERROR nodes, where tree-sitter reads text.
+
+Not done: `folds`, `indent`, `objects` and `selection_chain` inside layers; `injection.self` and `injection.parent`.
 
 ### 20.4 What the m3 side still has to do
 

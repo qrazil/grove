@@ -1,0 +1,12 @@
+@@ markdown tests/oracle/fixtures/markdown/quotes.md
+block.outer 0 2 3 1
+block.outer 4 2 8 2
+block.outer 4 4 7 1
+block.outer 8 4 10 1
+block.outer 11 2 12 0
+class.outer 13 2 14 2
+class.inner 13 4 13 22
+block.outer 14 2 15 0
+block.outer 15 0 19 0
+block.outer 15 2 16 2
+block.outer 16 4 19 0
