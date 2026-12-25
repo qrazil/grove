@@ -1,0 +1,14 @@
+@@ m31 tests/oracle/fixtures/m31/expressions.m31
+fold 0 0 0 63
+fold 2 0 4 1
+fold 6 0 8 1
+fold 10 0 12 1
+fold 14 0 16 1
+fold 18 0 20 1
+fold 22 0 24 1
+fold 26 0 29 1
+fold 37 49 37 62
+fold 37 50 37 56
+fold 37 58 37 61
+fold 41 22 41 42
+fold 43 21 43 41

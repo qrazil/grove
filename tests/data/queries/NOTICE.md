@@ -29,3 +29,9 @@ refused): in the C files whole patterns were taken out or one entry removed:
 - `injections/c.scm`: four patterns naming `string_content`.
 
 The Lua and json files are unchanged.
+
+## m31
+
+`m31.scm`, `folds/m31.scm`, `indents/m31.scm` and `textobjects/m31.scm` are written for this repository, like the
+grammar in `tests/data/m31` (MIT, `tests/data/m31/LICENSE`). There is no injections file: nothing in m31 embeds
+another language.

@@ -1,0 +1,28 @@
+// a line comment
+/// a doc comment on a constant
+const int BIG = 1_000_000;
+/**
+ * A doc block. It has a star ** and a slash / inside.
+ */
+const float SMALL = 0.0015;
+
+/* a block comment with "quotes" and // slashes */
+int hex = 0xFF_ff;
+int octal = 0o17;
+int binary = 0b1010_0101;
+float plain = 3.25;
+int letter = 'a';
+int quote = '\'';
+int newline = '\n';
+int accent = 'é';
+int snow = '\u{2603}';
+str empty = "";
+str spaced = "  // not a comment /* nor this */  ";
+str escaped = "tab\t quote\" slash\\ nul\0 bell\x07 heart\u{2764}\n";
+str wide = "漢字 é";
+bool is_on = true;
+bool is_off = false;
+List<int> counts = [1, 2, 3];  // the second
+print(str(hex + octal + binary + letter + quote + newline + accent + snow));
+print(empty + spaced + escaped + wide + str(is_on) + str(is_off) + str(plain) + str(counts.size()));
+print(str(BIG) + str(SMALL));
