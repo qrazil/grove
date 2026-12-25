@@ -1,0 +1,23 @@
+@@ markdown_inline tests/oracle/fixtures/markdown_inline/code.txt
+(inline	0-162
+  (code_span	4-10
+    (code_span_delimiter	4-5)
+    (code_span_delimiter	9-10))
+  (code_span	12-21
+    (code_span_delimiter	12-14)
+    (code_span_delimiter	19-21))
+  (code_span	39-44
+    (code_span_delimiter	39-41)
+    (code_span_delimiter	42-44))
+  (latex_block	56-65
+    (latex_span_delimiter	56-57)
+    (latex_span_delimiter	64-65))
+  (latex_block	70-77
+    (latex_span_delimiter	70-72)
+    (latex_span_delimiter	75-77))
+  (backslash_escape	102-104)
+  (backslash_escape	105-107)
+  (entity_reference	119-124)
+  (entity_reference	125-129)
+  (numeric_character_reference	130-135)
+  (numeric_character_reference	136-142))

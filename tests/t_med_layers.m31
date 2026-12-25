@@ -1,0 +1,139 @@
+/* Layers in the editor seam (GRV_med, GRV_layer): markdown with its inline grammar and fenced code in two languages,
+ * found and parsed for the visible rows only, kept over edits; and the same path with another host language. */
+
+import core.GRV_med;
+import io;
+import tests.GRV_check;
+
+GRV_check.Check check = GRV_check.Check();
+
+str read_or_empty(str path) {
+    match (io.read(path)) {
+        case Ok(str text): {
+            return text;
+        }
+        case Err(io.Error failure): {
+            return "";
+        }
+    }
+}
+
+void add(GRV_med.Backend backend, str name, bool has_injections) {
+    backend.add_language(name, read_or_empty("tests/data/" + name + "/grammar.json"), read_or_empty("tests/data/queries/" + name + ".scm"));
+    if (has_injections) {
+        backend.add_queries(name, "injections", read_or_empty("tests/data/queries/injections/" + name + ".scm"));
+    }
+}
+
+// tick until nothing changes any more
+void settle(GRV_med.Backend backend) {
+    while (backend.did_tick(1000000000)) {
+    }
+}
+
+// is `capture` on row `row` from `start` to `stop` among the spans
+bool has_span(List<GRV_med.Span> spans, str capture, int row, int start, int stop) {
+    for (GRV_med.Span span in spans) {
+        if (span.capture == capture && span.range.start_row == row && span.range.start_col == start && span.range.end_row == row && span.range.end_col == stop) {
+            return true;
+        }
+    }
+    return false;
+}
+
+int count_of(List<GRV_med.Span> spans, str capture) {
+    int count = 0;
+    for (GRV_med.Span span in spans) {
+        if (span.capture == capture) {
+            count = count + 1;
+        }
+    }
+    return count;
+}
+
+GRV_med.Backend backend = GRV_med.Backend();
+add(backend, "markdown", true);
+add(backend, "markdown_inline", true);
+add(backend, "c", false);
+add(backend, "lua", false);
+add(backend, "json", false);
+add(backend, "yaml", false);
+add(backend, "toml", false);
+add(backend, "css", false);
+add(backend, "html", true);
+List<str> lines = ["# A *title*", "", "Text with `code`, **strong", "over two lines** and [a link](x).", "", "> quoted *text", "> goes on* here", "", "```c", "int x = 42;", "```", "", "- item", "", "  ```lua", "  local a = \"s\"", "", "  return a", "  ```", "", "``` cobol", "MOVE 1 TO X", "```"];
+backend.parse(1, "markdown", lines);
+settle(backend);
+List<GRV_med.Span> spans = backend.highlights(1, 0, lines.size() - 1);
+check.ok("block: the heading", has_span(spans, "markup.heading.1", 0, 0, 11) || count_of(spans, "markup.heading.1") == 1);
+check.ok("inline: emphasis in the heading", has_span(spans, "markup.italic", 0, 4, 11));
+check.ok("inline: a code span", has_span(spans, "markup.raw", 2, 10, 16));
+check.eq_int("inline: strong over two lines is one span", count_of(spans, "markup.strong"), 1);
+check.ok("inline: the link's destination", has_span(spans, "markup.link.url", 3, 30, 31));
+check.ok("a quoted paragraph continues past the quote mark", has_span(spans, "conceal", 6, 9, 10));
+check.ok("c in a fence: the number", has_span(spans, "number", 9, 8, 10));
+check.ok("c in a fence: the type", has_span(spans, "type.builtin", 9, 0, 3));
+check.ok("lua in a fence in a list item: the string", has_span(spans, "string", 15, 12, 15));
+check.ok("lua in a fence in a list item: after the blank line", has_span(spans, "keyword.return", 17, 2, 8));
+check.ok("the last span on a place is the inner language's", spans[spans.size() - 1].capture != "markup.raw.block");
+int version = backend.version(1);
+check.ok("asking again starts nothing", !backend.did_tick(1000000) && backend.version(1) == version);
+// typing in the fenced code: the old layer answers until the tick, then the new text does
+List<str> edited = lines.slice(0, lines.size());
+edited[9] = "int xy = 423;";
+backend.edit(1, GRV_med.Edit(9, 4, 9, 11, 9, 13), edited);
+check.ok("the layer still answers after an edit", count_of(backend.highlights(1, 0, lines.size() - 1), "number") > 0);
+settle(backend);
+spans = backend.highlights(1, 0, lines.size() - 1);
+check.ok("the edited fence is reparsed", has_span(spans, "number", 9, 9, 12));
+check.ok("layers below an edit moved with their text", has_span(spans, "string", 15, 12, 15));
+// a line inserted above moves everything
+List<str> longer = ["New *first* line.", ""];
+for (str line in edited) {
+    longer.push(line);
+}
+backend.edit(1, GRV_med.Edit(0, 0, 0, 0, 2, 0), longer);
+check.ok("layers follow a line inserted above them at once", has_span(backend.highlights(1, 0, 24), "number", 11, 9, 12));
+settle(backend);
+spans = backend.highlights(1, 0, 24);
+check.ok("the new paragraph has a layer", has_span(spans, "markup.italic", 0, 4, 11));
+check.ok("the code moved", has_span(spans, "number", 11, 9, 12) && has_span(spans, "string", 17, 12, 15));
+// only the visible rows are parsed: a far row has no layer until it is asked for
+List<str> big = [];
+for (int index in 0 .. 1000) {
+    big.push("Line with *emphasis* here.");
+    big.push("");
+}
+backend.parse(2, "markdown", big);
+settle(backend);
+check.eq_int("the first rows are ready before anybody asked", count_of(backend.highlights(2, 0, 39), "markup.italic"), 20);
+check.eq_int("a far row is not, at the first look", count_of(backend.highlights(2, 1000, 1039), "markup.italic"), 0);
+check.ok("the tick after it says to draw again", backend.did_tick(1000000000));
+check.eq_int("and then it is", count_of(backend.highlights(2, 1000, 1039), "markup.italic"), 20);
+check.eq_int("a short scroll finds its rows parsed", count_of(backend.highlights(2, 1010, 1049), "markup.italic"), 20);
+// the same path for another host: json in lua strings, one layer each, and one for all the comments together
+backend.add_language("host", read_or_empty("tests/data/lua/grammar.json"), "");
+backend.add_queries("host", "injections", "(string content: (string_content) @injection.content (#set! injection.language \"json\"))\n((comment content: (comment_content) @injection.content) (#set! injection.language \"json\") (#set! injection.combined))");
+backend.parse(3, "host", ["local a = '[1, true]'", "-- [", "-- 23", "-- ]"]);
+settle(backend);
+spans = backend.highlights(3, 0, 3);
+check.ok("json in a string", has_span(spans, "number", 0, 12, 13) && has_span(spans, "boolean", 0, 15, 19));
+check.ok("json over several comments", has_span(spans, "number", 2, 3, 5));
+// front matter in yaml and toml, yaml in a fence, css in an html document and in the html of a markdown document
+List<str> front = ["---", "title: 12", "---", "", "```yaml", "a: true", "```", "", "<style>", "p { color: red; }", "</style>"];
+backend.parse(4, "markdown", front);
+settle(backend);
+spans = backend.highlights(4, 0, front.size() - 1);
+check.ok("yaml front matter", has_span(spans, "property", 1, 0, 5) && has_span(spans, "number", 1, 7, 9));
+check.ok("yaml in a fence", has_span(spans, "boolean", 5, 3, 7));
+check.ok("html in markdown", has_span(spans, "tag", 8, 1, 6));
+check.ok("css in html in markdown", has_span(spans, "property", 9, 4, 9));
+backend.parse(5, "markdown", ["+++", "size = 7", "+++", "", "Text."]);
+settle(backend);
+check.ok("toml front matter", has_span(backend.highlights(5, 0, 4), "number", 1, 7, 8));
+backend.parse(6, "html", ["<style>", "p { color: red; }", "</style>", "<p style=\"width: 3px;\">x</p>"]);
+settle(backend);
+spans = backend.highlights(6, 0, 3);
+check.ok("css in a style element", has_span(spans, "property", 1, 4, 9));
+check.ok("css in a style attribute", count_of(spans, "number") > 0);
+check.finish();

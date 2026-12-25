@@ -37,6 +37,11 @@ two repositories at the same commits. Change: the files a query inherits (`; inh
 it, each once, by `tests/oracle/vendor_queries.py`; a comment line before each part names its source. The patterns are
 unchanged. The injections name these languages: python regex, printf, comment; the others jsdoc, comment, html, graphql, glimmer,
 styled, regex, css, angular, and whatever a tagged template is called (`sql` among them).
+## markdown, markdown_inline
+
+`markdown.scm`, `markdown_inline.scm`, `folds/markdown.scm`, `indents/markdown.scm` and `injections/markdown.scm`,
+`injections/markdown_inline.scm` are nvim-treesitter's at the commit above, `textobjects/markdown.scm` is
+nvim-treesitter-textobjects' at the commit above; none is changed. There is no other file for markdown_inline.
 ## bash
 
 `bash.scm`, `folds/bash.scm` and `injections/bash.scm` are the highlights, folds and injections files of

@@ -77,10 +77,10 @@ state blow-up over the LR(0) count), the lexer (patterns, immediate tokens,
 | html | 3 (medium) | 9 externals, tag stack | 19 rules, 94 states: the grammar is trivial and the scanner carries the language (implicit end tags, void elements, raw text). Injection **host** for css and javascript: needs injections to be useful at all. |
 | dockerfile | 3 (medium) | 5 externals, heredoc list | 60 rules, 325 states, 38 IMMEDIATE_TOKEN mentions. Scanner: heredocs. Injection host (bash in `RUN`, per the nvim and Helix `injections.scm`). |
 | sql | 4 (hard) | 3 externals, dollar-quote tag | **612 rules, 14 876 states**, 410 tokens, 5 conflicts, `word = _identifier`. Scanner is easy. The largest table in the set; keywords are written as case-insensitive patterns (`[sS][eE][lL][eE][cC][tT]`), so the lexer has hundreds of near-identical class sequences. |
-| markdown_inline | 4 (hard) | 15 externals | 79 rules, 1 160 states, **57 conflicts**, 28 PREC_DYNAMIC. Scanner: CommonMark emphasis flanking, code spans, latex spans. Only meaningful as an injected tree. |
+| markdown_inline | 4 (hard) | 15 externals | 79 rules, 1 160 states, **57 conflicts**, 28 PREC_DYNAMIC. Scanner: CommonMark emphasis flanking, code spans, latex spans. Only meaningful as an injected tree. Done: `GRV_scan_markdown_inline`. |
 | bash | 5 (very hard) | 29 externals, heredoc stack | 101 rules, 7 671 states, 30 IMMEDIATE_TOKEN mentions, `word = word`. 1 217-line scanner (heredocs, expansions, test operators, regexes, extglobs). The scanner is the work. |
 | yaml | 5 (very hard) | 105 externals, C++, indent stack | 202 rules, 1 579 states, 14 conflicts, 27 inline. The 105 external tokens are the YAML 1.2 grammar split by context; the 981-line C++ scanner is the real parser. Candidate to stay on the lexical highlighter. |
-| markdown | 5 (very hard) | 47 externals, container-block stack | 80 rules, 925 states, 3 precedence lists. 1 597-line scanner for CommonMark block structure. Host for `markdown_inline` (inline layer is a second tree over `inline` nodes), for fenced code (any language), and for front matter (yaml/toml). Candidate to stay lexical until injections work. |
+| markdown | 5 (very hard) | 47 externals, container-block stack | 80 rules, 925 states, 3 precedence lists. 1 597-line scanner for CommonMark block structure. Host for `markdown_inline` (inline layer is a second tree over `inline` nodes), for fenced code (any language), and for front matter (yaml/toml). Done: `GRV_scan_markdown`, layers in SPEC 20.3a. |
 
 ## What follows from the survey
 

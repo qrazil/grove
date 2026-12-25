@@ -3,7 +3,7 @@
  *
  * The stack is an arena of (state, parent, node, extra) entries; a version is the
  * index of its top entry plus the position after its last token and the sum of the
- * dynamic precedences of its reductions. All versions advance one token at a time:
+ * dynamic precedences of its reductions. The versions furthest behind advance by one token:
  * reductions on the current token create new heads that are processed again, a shift
  * moves the head to the next round. Heads with the same state and parent are one.
  *
@@ -32,7 +32,9 @@ import core.GRV_lr;
 import core.GRV_tree;
 import timer;
 
-const int MAX_VERSIONS = 16;
+// versions with different states kept after a round (tree-sitter's MAX_VERSION_COUNT), and all of them
+const int MAX_STATES = 6;
+const int MAX_VERSIONS = 64;
 const int RECOVERY_DEPTH = 16;
 // how many empty tokens recovery skips at one position before it skips a character
 const int EMPTY_SKIPS = 100;
@@ -89,6 +91,23 @@ int Stack.copy_entry(Stack old, int from, int under) {
     return state.size() - 1;
 }
 
+/* A token as the lexer gave it. It is read once per version and position: after a reduction the version goes on
+ * with the same token, it is not read again in the new state (tree-sitter does the same). For a grammar with an
+ * external scanner that is not a matter of speed: which tokens are valid tells the scanner what came before
+ * (markdown's LAST_TOKEN_WHITESPACE), and a reduction loses that. */
+type Token {
+    int position;
+    int term;
+    int start;
+    int stop;
+    int examined;
+    // the parse state's valid set and the scanner state it was read with, and the scanner state after it
+    int valid;
+    int scan_from;
+    int scan_to;
+    int leaf_flags = 0;
+}
+
 pub type Parser {
     pub GRV_lexer.Lexer lexer;
     pub GRV_tree.Tree tree;
@@ -106,6 +125,11 @@ pub type Parser {
     List<int> work_head = [];
     List<int> work_position = [];
     List<int> work_dyn = [];
+    // the token a work item goes on with (an index in `tokens`), -1 to read one
+    List<int> work_token = [];
+    List<Token> tokens = [];
+    // the token read before the reductions try_reuse made, for the round that follows it (-1: none)
+    int carried_token = -1;
     int done_head = -1;
     int done_dyn = 0;
     int furthest = 0;
@@ -124,6 +148,7 @@ pub type Parser {
     List<int> cursor_position = [];
     List<int> cursor_index = [];
     int reuse_head = 0;
+    int reuse_token = -1;
     int round_start = 0;
     // the stack arena is rebuilt from the live versions when it grows past this many entries
     int stack_limit = 4096;
@@ -314,6 +339,63 @@ int Parser.find_twin(int top, int position, int index) {
     return -1;
 }
 
+/* tree-sitter keeps 6 versions after every round, those with the highest dynamic precedence. Its versions are the tops
+ * of one graph: all the stacks that end in the same state at the same place (and scanner state) are one version,
+ * where they are separate here. So the 6 best groups of such versions stay. A grammar where most characters may
+ * or may not start something (markdown's inline content) depends on which readings are given up. */
+void Parser.prune_versions() {
+    if (next_head.size() <= MAX_STATES) {
+        return;
+    }
+    List<int> group_first = [];
+    List<int> group_dyn = [];
+    List<int> group_of = [];
+    for (int index in 0 .. next_head.size()) {
+        int group = 0;
+        while (group < group_first.size() && !is_same_top(group_first[group], index)) {
+            group = group + 1;
+        }
+        if (group == group_first.size()) {
+            group_first.push(index);
+            group_dyn.push(next_dyn[index]);
+        } else if (next_dyn[index] > group_dyn[group]) {
+            group_dyn[group] = next_dyn[index];
+        }
+        group_of.push(group);
+    }
+    if (group_first.size() <= MAX_STATES) {
+        return;
+    }
+    List<int> heads = [];
+    List<int> positions = [];
+    List<int> dyns = [];
+    for (int rank in 0 .. MAX_STATES) {
+        int best = -1;
+        for (int group in 0 .. group_dyn.size()) {
+            if (group_first[group] >= 0 && (best < 0 || group_dyn[group] > group_dyn[best])) {
+                best = group;
+            }
+        }
+        group_first[best] = -1;
+        for (int index in 0 .. next_head.size()) {
+            if (group_of[index] == best) {
+                heads.push(next_head[index]);
+                positions.push(next_position[index]);
+                dyns.push(next_dyn[index]);
+            }
+        }
+    }
+    next_head = heads;
+    next_position = positions;
+    next_dyn = dyns;
+}
+
+bool Parser.is_same_top(int first, int second) {
+    int left = next_head[first];
+    int right = next_head[second];
+    return stack.state[left] == stack.state[right] && next_position[first] == next_position[second] && stack.scan[left] == stack.scan[right];
+}
+
 void Parser.queue_next(int head, int position, int dyn) {
     for (int index in 0 .. next_head.size()) {
         if (can_merge(next_head[index], head) && next_position[index] == position) {
@@ -401,19 +483,50 @@ void Parser.note_dead(int head, int position, int term, int start, int stop, int
     }
 }
 
+/* The token at `position` for the version `head`, as an index in `tokens`: one read before in this round by a
+ * version with the same scanner state and valid tokens, or a new one. */
+int Parser.read_token(int head, int position) {
+    int valid = table.valid_id[stack.state[head]];
+    int scan_from = stack.scan[head];
+    for (int index in 0 .. tokens.size()) {
+        if (tokens[index].position == position && tokens[index].valid == valid && tokens[index].scan_from == scan_from) {
+            return index;
+        }
+    }
+    lexer.restore_scanner(tree.scan_states[scan_from]);
+    lexer.scan(text, position, valid);
+    lexed_tokens = lexed_tokens + 1;
+    Token token = Token(position, lexer.token_term, lexer.token_start, lexer.token_end, lexer.token_examined, valid, scan_from, scan_from);
+    if (lexer.has_external_token) {
+        token.scan_to = tree.scan_id(lexer.save_scanner());
+        token.leaf_flags = GRV_tree.FLAG_HAS_EXTERNAL;
+        if (!lexer.is_scanner_at_rest(tree.scan_states[token.scan_to])) {
+            token.leaf_flags = token.leaf_flags + GRV_tree.FLAG_ENDS_OPEN;
+        }
+    }
+    tokens.push(token);
+    return tokens.size() - 1;
+}
+
 void Parser.process(int index) {
     GRV_lang.Lang lang = table.lang;
     int head = work_head[index];
     int position = work_position[index];
     int dyn = work_dyn[index];
     int state = stack.state[head];
-    lexer.restore_scanner(tree.scan_states[stack.scan[head]]);
-    lexer.scan(text, position, table.valid_id[state]);
-    lexed_tokens = lexed_tokens + 1;
-    int term = lexer.token_term;
-    int start = lexer.token_start;
-    int stop = lexer.token_end;
-    int examined = lexer.token_examined;
+    int token_id = work_token[index];
+    if (token_id < 0) {
+        token_id = read_token(head, position);
+    } else if (tokens[token_id].valid != table.valid_id[state] && !has_action(state, tokens[token_id].term)) {
+        /* the state the token was read in joins contexts with other tokens (a blank before a word: the word is a
+         * token of its own in an HTML attribute); tree-sitter does not join such states */
+        token_id = read_token(head, position);
+    }
+    Token token = tokens[token_id];
+    int term = token.term;
+    int start = token.start;
+    int stop = token.stop;
+    int examined = token.examined;
     if (term < 0) {
         note_dead(head, position, term, start, stop, examined);
         return;
@@ -424,15 +537,8 @@ void Parser.process(int index) {
     while (actions_end < limit && table.entries[actions_end] / GRV_lr.ACTION_SPAN == term) {
         actions_end = actions_end + 1;
     }
-    int shift_scan = stack.scan[head];
-    int leaf_flags = 0;
-    if (lexer.has_external_token) {
-        shift_scan = tree.scan_id(lexer.save_scanner());
-        leaf_flags = GRV_tree.FLAG_HAS_EXTERNAL;
-        if (!lexer.is_scanner_at_rest(tree.scan_states[shift_scan])) {
-            leaf_flags = leaf_flags + GRV_tree.FLAG_ENDS_OPEN;
-        }
-    }
+    int shift_scan = token.scan_to;
+    int leaf_flags = token.leaf_flags;
     if (actions_end == found) {
         if (term > 0 && lang.has_flag(term, GRV_lang.F_EXTRA)) {
             // an extra the scanner produced (YAML's comment) moves its state on like any external token
@@ -445,11 +551,18 @@ void Parser.process(int index) {
         }
         return;
     }
-    bool is_fragile = actions_end - found > 1 || work_head.size() - index - 1 + next_head.size() > 0;
-    bool has_shift = false;
+    // the last reduction goes on as this version, with its token and before the others; a shift ends it, and other reductions read their own
+    int keeper = -1;
     for (int action_index in found .. actions_end) {
-        has_shift = has_shift || table.entries[action_index] % GRV_lr.ACTION_SPAN % 4 == GRV_lr.SHIFT;
+        int kind = table.entries[action_index] % GRV_lr.ACTION_SPAN % 4;
+        if (kind == GRV_lr.REDUCE) {
+            keeper = action_index;
+        } else {
+            keeper = -1;
+            break;
+        }
     }
+    bool is_fragile = actions_end - found > 1 || work_head.size() - index - 1 + next_head.size() > 0;
     for (int action_index in found .. actions_end) {
         int action = table.entries[action_index] % GRV_lr.ACTION_SPAN;
         int kind = action % 4;
@@ -465,17 +578,25 @@ void Parser.process(int index) {
         } else if (kind == GRV_lr.REDUCE) {
             int top = reduce(head, argument, position, examined, is_fragile);
             int reduced_dyn = dyn + lang.prod_dyn[argument];
+            int next_token = -1;
+            // (after an extra made of several tokens, a comment, the next token is read again, as there)
+            if (action_index == keeper && !lang.has_flag(lang.prod_lhs[argument], GRV_lang.F_EXTRA)) {
+                next_token = token_id;
+            }
             int twin = find_twin(top, position, index);
+            if (twin >= 0 && work_token[twin] < 0) {
+                work_token[twin] = next_token;
+            }
             if (twin < 0) {
-                /* the last reduction goes on as this version, before the others get their turn; the results of
-                 * earlier ones are new versions, after the rest */
+                // the results of the other reductions are new versions, after the rest
                 int place = work_head.size();
-                if (action_index == actions_end - 1 && !has_shift) {
+                if (action_index == keeper) {
                     place = index + 1;
                 }
                 work_head.insert(place, top);
                 work_position.insert(place, position);
                 work_dyn.insert(place, reduced_dyn);
+                work_token.insert(place, next_token);
             } else if (should_replace_head(work_head[twin], work_dyn[twin], top, reduced_dyn, true)) {
                 work_head[twin] = top;
                 work_dyn[twin] = reduced_dyn;
@@ -579,10 +700,13 @@ bool Parser.can_reuse(int node, int position, int state) {
             return false;
         }
     }
-    lexer.restore_scanner(tree.scan_states[stack.scan[reuse_head]]);
-    lexer.scan(text, position, table.valid_id[state]);
-    lexed_tokens = lexed_tokens + 1;
-    return lexer.token_term == leaf_symbol && lexer.token_start == position + tree.padding[leaf] && lexer.token_end - lexer.token_start == tree.size[leaf];
+    int token_id = carried_token;
+    if (token_id < 0) {
+        token_id = read_token(reuse_head, position);
+    }
+    reuse_token = token_id;
+    Token token = tokens[token_id];
+    return token.term == leaf_symbol && token.start == position + tree.padding[leaf] && token.stop - token.start == tree.size[leaf];
 }
 
 // an old node that starts exactly at `position` and can be reused in `state`, or -1; the cursor stays on it
@@ -638,6 +762,10 @@ void Parser.try_reuse() {
             int examined = position + tree.padding[leaf] + tree.size[leaf] + tree.lookahead[leaf];
             head = reduce(head, production, position, examined, false);
             next_dyn[0] = next_dyn[0] + table.lang.prod_dyn[production];
+            carried_token = -1;
+            if (!table.lang.has_flag(table.lang.prod_lhs[production], GRV_lang.F_EXTRA)) {
+                carried_token = reuse_token;
+            }
             continue;
         }
         int target = state;
@@ -646,6 +774,8 @@ void Parser.try_reuse() {
         }
         head = stack.push(target, head, node, is_extra, tree.scan_out[node], error_mark_of(node));
         position = position + tree.total(node);
+        carried_token = -1;
+        tokens = [];
         if (is_tracing) {
             trace.push("reuse symbol " + str(symbol) + " at " + str(position) + " total " + str(tree.total(node)) + " state " + str(state) + " -> " + str(target) + " flags " + str(tree.flags[node]));
         }
@@ -804,6 +934,8 @@ void Parser.round() {
     if (stack.state.size() > stack_limit) {
         compact_stack();
     }
+    tokens = [];
+    carried_token = -1;
     if (is_reusing && next_head.size() == 1 && done_head < 0) {
         try_reuse();
     }
@@ -817,6 +949,13 @@ void Parser.round() {
     if (work_head.size() > 1) {
         hold_back();
     }
+    work_token = [];
+    for (int one in work_head) {
+        work_token.push(-1);
+    }
+    if (carried_token >= 0) {
+        work_token[0] = carried_token;
+    }
     dead_head = -1;
     int index = 0;
     while (index < work_head.size()) {
@@ -829,6 +968,7 @@ void Parser.round() {
     }
     if (next_head.size() > 0) {
         // versions that are still going may end in a better tree than one that is done
+        prune_versions();
         return;
     }
     if (done_head >= 0) {

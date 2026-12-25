@@ -24,14 +24,20 @@
  * - `lines` are the lines of the document without their newline; the text is the lines joined with
  *   "\\n". Rows are 0-based, columns are byte columns, ranges end exclusive.
  *
- * `objects`, `folds`, `indent` and `injections` answer empty (-1 for `indent`): their query files and
- * evaluation are not written yet. */
+ * Layers: a document of a language with an injections query also has the pieces its query names in another
+ * language that `add_language` knows (GRV_layer), and pieces inside those, parsed for the visible rows only: those
+ * of the last `highlights` call and as many above and below. `did_tick` finds and parses them after the document's
+ * own parse, and when `highlights` is asked for rows it has not covered; when that changed what is highlighted the
+ * version goes up once more and the tick returns true. After an edit a layer is kept and reparsed incrementally.
+ * `highlights` gives the document's own spans first, then each layer's, outer layers first: a later span is on top.
+ * The other calls answer for the document's own tree. */
 
 import core.GRV_cache;
 import core.GRV_edit;
 import core.GRV_glr;
 import core.GRV_grammar;
 import core.GRV_lang;
+import core.GRV_layer;
 import core.GRV_lexer;
 import core.GRV_lr;
 import core.GRV_query;
@@ -39,6 +45,20 @@ import core.GRV_tree;
 import timer;
 
 const int UNITS_PER_STEP = 256;
+
+const Map<str, str> LANGUAGE_ALIASES = {
+    "js": "javascript", "mjs": "javascript", "cjs": "javascript", "jsx": "javascript", "node": "javascript",
+    "ecmascript": "javascript", "module": "javascript", "importmap": "json", "jsonc": "json", "ts": "typescript",
+    "mts": "typescript", "py": "python", "python3": "python", "sh": "bash", "shell": "bash", "zsh": "bash",
+    "console": "bash", "h": "c", "c++": "cpp", "cc": "cpp", "cxx": "cpp", "hpp": "cpp", "cs": "c_sharp",
+    "csharp": "c_sharp", "c#": "c_sharp", "golang": "go", "rs": "rust", "yml": "yaml", "htm": "html", "svg": "xml",
+    "md": "markdown"
+};
+
+/// layers in layers in layers are as deep as it goes
+const int MAX_LAYER_DEPTH = 3;
+/// the rows whose layers are parsed before the first `highlights` call says which ones are visible
+const int FIRST_WINDOW = 60;
 
 pub type Range {
     pub int start_row;
@@ -92,6 +112,43 @@ type Doc {
     bool is_pending = true;
     int live_nodes = 0;
     Option<GRV_tree.Compactor> compactor = Option<GRV_tree.Compactor>.None;
+    // the rows `highlights` was last asked for, and the rows the layers were looked for in
+    int first_row = 0;
+    int last_row = FIRST_WINDOW;
+    int first_covered = 0;
+    int last_covered = -1;
+    List<GRV_layer.Layer> layers = [];
+    // the layers being found, in order; those before `next_done` are parsed and searched for layers inside them
+    bool needs_layers = false;
+    bool is_finding = false;
+    bool is_layer_changed = false;
+    List<GRV_layer.Layer> next_layers = [];
+    int next_done = 0;
+    int search = 0;
+}
+
+// the rows whose layers are wanted: the window and as many rows on both sides
+int Doc.first_wanted() {
+    int first = first_row * 2 - last_row - 1;
+    if (first < 0) {
+        return 0;
+    }
+    return first;
+}
+
+int Doc.last_wanted() {
+    int last = last_row * 2 - first_row + 1;
+    if (last >= starts.size()) {
+        return starts.size() - 1;
+    }
+    return last;
+}
+
+// the search for layers starts over: something it depends on changed
+void Doc.restart_layers() {
+    needs_layers = true;
+    is_finding = false;
+    next_layers = [];
 }
 
 // start offset of every line of `lines` joined with "\n"
@@ -230,6 +287,14 @@ pub void Backend.edit(int document, Edit change, List<str> lines) {
             doc.text = text;
             doc.starts = starts;
             doc.is_pending = true;
+            List<GRV_layer.Layer> kept = [];
+            for (GRV_layer.Layer layer in doc.layers) {
+                if (layer.did_follow_edit(start, old_end, new_end, text)) {
+                    kept.push(layer);
+                }
+            }
+            doc.layers = kept;
+            doc.restart_layers();
             if (!queue.contains(document)) {
                 queue.push(document);
             }
@@ -326,12 +391,23 @@ pub bool Backend.did_tick(int budget_us) {
                                 if (left < 0) {
                                     left = 0;
                                 }
-                                if (did_finish_step(doc, lexer, left)) {
-                                    queue.remove_at(0);
+                                if (doc.is_pending) {
+                                    if (!did_finish_step(doc, lexer, left)) {
+                                        return is_changed;
+                                    }
                                     is_changed = true;
-                                } else {
+                                    doc.restart_layers();
+                                    left = budget_ns - (timer.monotonic_ns() - began);
+                                }
+                                if (!did_finish_layers(doc, left)) {
                                     return is_changed;
                                 }
+                                if (doc.is_layer_changed) {
+                                    doc.is_layer_changed = false;
+                                    doc.version = doc.version + 1;
+                                    is_changed = true;
+                                }
+                                queue.remove_at(0);
                             }
                         }
                     }
@@ -444,9 +520,11 @@ pub List<Span> Backend.highlights(int document, int first_row, int last_row) {
                             return out;
                         }
                         case Some(Language language): {
-                            if (tree.root < 0 || language.query.pattern_count == 0) {
+                            if (tree.root < 0) {
                                 return out;
                             }
+                            doc.first_row = first_row;
+                            doc.last_row = last_row;
                             int size = doc.text.size();
                             int from = offset_of(doc.starts, first_row, 0, size);
                             int last = size;
@@ -454,14 +532,18 @@ pub List<Span> Backend.highlights(int document, int first_row, int last_row) {
                                 last = doc.starts[last_row + 1];
                             }
                             for (GRV_query.Found one in GRV_query.run(language.query, tree, doc.text, from, last)) {
-                                if (one.name.starts_with("_")) {
-                                    continue;
+                                add_span(out, one, range_of(doc.starts, one.start, one.stop));
+                            }
+                            if (language.extra.contains("injections")) {
+                                if (first_row < doc.first_covered || (last_row > doc.last_covered && doc.last_covered < doc.starts.size() - 1)) {
+                                    doc.restart_layers();
+                                    if (!queue.contains(document)) {
+                                        queue.push(document);
+                                    }
                                 }
-                                Range range = range_of(doc.starts, one.start, one.stop);
-                                if (one.offset.size() == 4) {
-                                    range = Range(range.start_row + one.offset[0], range.start_col + one.offset[1], range.end_row + one.offset[2], range.end_col + one.offset[3]);
+                                for (GRV_layer.Layer layer in doc.layers) {
+                                    add_layer_spans(out, doc, layer, from, last);
                                 }
-                                out.push(Span(range, one.name));
                             }
                             return out;
                         }
@@ -470,6 +552,190 @@ pub List<Span> Backend.highlights(int document, int first_row, int last_row) {
             }
         }
     }
+}
+
+// the highlights of a layer inside the bytes [from, last] of the document
+void Backend.add_layer_spans(List<Span> out, Doc doc, GRV_layer.Layer layer, int from, int last) {
+    if (!layer.is_meeting(from, last)) {
+        return;
+    }
+    match (layer.tree) {
+        case None: {
+        }
+        case Some(GRV_tree.Tree tree): {
+            match (languages.get(layer.language)) {
+                case None: {
+                }
+                case Some(Language language): {
+                    for (GRV_query.Found one in GRV_query.run(language.query, tree, layer.text, layer.offset_of(from), layer.offset_of(last))) {
+                        add_span(out, one, range_of(doc.starts, layer.start_in_document(one.start), layer.stop_in_document(one.stop)));
+                    }
+                }
+            }
+        }
+    }
+}
+
+/* Find the layers of the wanted rows and parse them, for about `left_ns` (one search or parser batch at least);
+ * true when it is done and `doc.layers` is up to date. A layer the document already has (same language and same
+ * text, or the same start: an edited one) is taken over with its tree. */
+bool Backend.did_finish_layers(Doc doc, int left_ns) {
+    if (!doc.needs_layers) {
+        return true;
+    }
+    int began = timer.monotonic_ns();
+    if (!doc.is_finding) {
+        doc.is_finding = true;
+        doc.search = doc.search + 1;
+        doc.next_layers = [];
+        doc.next_done = 0;
+        doc.first_covered = doc.first_wanted();
+        doc.last_covered = doc.last_wanted();
+        match (doc.tree) {
+            case None: {
+            }
+            case Some(GRV_tree.Tree tree): {
+                find_layers(doc, GRV_layer.Layer(doc.language, [0], [doc.text.size()], doc.text), tree);
+            }
+        }
+    }
+    while (doc.next_done < doc.next_layers.size()) {
+        GRV_layer.Layer layer = doc.next_layers[doc.next_done];
+        match (languages.get(layer.language)) {
+            case None: {
+            }
+            case Some(Language language): {
+                if (!language.is_ready && !language.is_failed) {
+                    make_ready(language);
+                }
+                match (language.lexer) {
+                    case None: {
+                    }
+                    case Some(GRV_lexer.Lexer lexer): {
+                        if (layer.is_stale) {
+                            if (!layer.has_parsed_after(lexer, positive(left_ns - (timer.monotonic_ns() - began)))) {
+                                return false;
+                            }
+                            doc.is_layer_changed = true;
+                        }
+                        match (layer.tree) {
+                            case None: {
+                            }
+                            case Some(GRV_tree.Tree tree): {
+                                find_layers(doc, layer, tree);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        doc.next_done = doc.next_done + 1;
+        if (doc.next_done < doc.next_layers.size() && timer.monotonic_ns() - began >= left_ns) {
+            return false;
+        }
+    }
+    if (doc.next_layers.size() != doc.layers.size()) {
+        doc.is_layer_changed = true;
+    }
+    doc.layers = doc.next_layers;
+    doc.next_layers = [];
+    doc.needs_layers = false;
+    doc.is_finding = false;
+    return true;
+}
+
+// add the pieces that the injections query of `outer`'s language names in its `tree` to doc.next_layers
+void Backend.find_layers(Doc doc, GRV_layer.Layer outer, GRV_tree.Tree tree) {
+    if (outer.depth >= MAX_LAYER_DEPTH || tree.root < 0) {
+        return;
+    }
+    match (languages.get(outer.language)) {
+        case None: {
+            return;
+        }
+        case Some(Language language): {
+            match (language.extra.get("injections")) {
+                case None: {
+                    return;
+                }
+                case Some(GRV_query.Query query): {
+                    int size = doc.text.size();
+                    int from = outer.offset_of(offset_of(doc.starts, doc.first_covered, 0, size));
+                    int last = outer.offset_of(offset_of(doc.starts, doc.last_covered + 1, 0, size));
+                    List<GRV_query.Found> hits = GRV_query.run(query, tree, outer.text, from, last);
+                    // the pieces of an `injection.combined` pattern are one layer: pattern -> [starts, stops]
+                    Map<int, List<List<int>>> combined = {};
+                    Map<int, str> combined_language = {};
+                    for (GRV_query.Found one in hits) {
+                        if (one.name != "injection.content") {
+                            continue;
+                        }
+                        str name = injected_language(query, hits, one, outer.text);
+                        if (!has_language(name)) {
+                            continue;
+                        }
+                        List<int> starts = [];
+                        List<int> stops = [];
+                        bool is_combined = query.properties[one.pattern].contains("injection.combined");
+                        if (is_combined) {
+                            List<List<int>> known = combined.get(one.pattern).or([starts, stops]);
+                            combined.set(one.pattern, known);
+                            combined_language.set(one.pattern, name);
+                            starts = known[0];
+                            stops = known[1];
+                        }
+                        add_content(outer, tree, one, query.properties[one.pattern].contains("injection.include-children"), starts, stops);
+                        if (!is_combined) {
+                            take_layer(doc, name, starts, stops, outer.depth + 1);
+                        }
+                    }
+                    for (int pattern in combined.keys()) {
+                        List<List<int>> known = combined.get(pattern).or([[], []]);
+                        take_layer(doc, combined_language.get(pattern).or(""), known[0], known[1], outer.depth + 1);
+                    }
+                }
+            }
+        }
+    }
+}
+
+// the layer for these ranges, taken over from the ones the document has or new, goes to doc.next_layers
+void Backend.take_layer(Doc doc, str language, List<int> starts, List<int> stops, int depth) {
+    if (starts.size() == 0) {
+        return;
+    }
+    str text = GRV_layer.text_of(doc.text, starts, stops);
+    int same_text = -1;
+    int same_start = -1;
+    for (int index in 0 .. doc.layers.size()) {
+        GRV_layer.Layer known = doc.layers[index];
+        if (known.language != language) {
+            continue;
+        }
+        if (known.starts[0] == starts[0]) {
+            same_start = index;
+        }
+        if (same_text < 0 && known.text == text) {
+            same_text = index;
+        }
+    }
+    GRV_layer.Layer taken = GRV_layer.Layer(language, starts, stops, text);
+    int chosen = same_start;
+    if (chosen < 0 || doc.layers[chosen].text != text) {
+        if (same_text >= 0) {
+            chosen = same_text;
+        }
+    }
+    // (two pieces with the same text cannot share one layer)
+    if (chosen >= 0 && doc.layers[chosen].taken_by != doc.search) {
+        taken = doc.layers[chosen];
+        taken.taken_by = doc.search;
+        taken.starts = starts;
+        taken.stops = stops;
+        taken.change_text(text);
+    }
+    taken.depth = depth;
+    doc.next_layers.push(taken);
 }
 
 pub List<Range> Backend.selection_chain(int document, int row, int column) {
@@ -612,18 +878,7 @@ pub List<Injection> Backend.injections(int document) {
                 if (one.name != "injection.content") {
                     continue;
                 }
-                str language = "";
-                if (one.pattern < found.query.properties.size()) {
-                    language = found.query.properties[one.pattern].get("injection.language").or("");
-                }
-                if (language == "") {
-                    for (GRV_query.Found other in hits) {
-                        if (other.match_id == one.match_id && other.name == "injection.language") {
-                            // a name written in the text is lower-cased, as nvim does (bash: `<<PYTHON`)
-                            language = found.doc.text.substr(other.start, other.stop).to_lower();
-                        }
-                    }
-                }
+                str language = injected_language(found.query, hits, one, found.doc.text);
                 if (language != "") {
                     Range range = range_of(found.doc.starts, one.start, one.stop);
                     if (one.offset.size() == 4) {
@@ -727,6 +982,48 @@ pub int Backend.indent(int document, int row) {
     }
 }
 
+// the capture `one` as a span at `range`, its `#offset!` added; names that start with `_` are the query's own
+void add_span(List<Span> out, GRV_query.Found one, Range range) {
+    if (one.name.starts_with("_")) {
+        return;
+    }
+    if (one.offset.size() == 4) {
+        out.push(Span(Range(range.start_row + one.offset[0], range.start_col + one.offset[1], range.end_row + one.offset[2], range.end_col + one.offset[3]), one.name));
+        return;
+    }
+    out.push(Span(range, one.name));
+}
+
+int positive(int value) {
+    if (value < 0) {
+        return 0;
+    }
+    return value;
+}
+
+/* The language of an injection.content capture: the pattern's `injection.language` property, or the text of the
+ * match's `@injection.language` capture or of the one a `#set-lang-from-...!` directive names; "" if there is none. */
+str injected_language(GRV_query.Query query, List<GRV_query.Found> hits, GRV_query.Found content, str text) {
+    Map<str, str> properties = query.properties[content.pattern];
+    if (properties.contains("injection.language")) {
+        return properties.get("injection.language").or("");
+    }
+    str source = properties.get("injection.language-from").or("injection.language");
+    for (GRV_query.Found other in hits) {
+        if (other.match_id == content.match_id && other.name == source) {
+            return language_named(text.substr(other.start, other.stop));
+        }
+    }
+    return "";
+}
+
+/// The grammar's name for a language as people write it after a code fence or in a `type` attribute.
+str language_named(str written) {
+    List<str> parts = written.trim().to_lower().split("/");
+    str name = parts[parts.size() - 1];
+    return LANGUAGE_ALIASES.get(name).or(name);
+}
+
 Range range_of(List<int> starts, int start, int stop) {
     int start_row = row_of(starts, start);
     int stop_row = row_of(starts, stop);
@@ -805,4 +1102,30 @@ GRV_query.Link node_at(Context found, int row, int column) {
         return root[0];
     }
     return chain[chain.size() - 1];
+}
+
+// the document ranges of an injection.content capture: its node without its named children (they belong to the outer tree)
+void add_content(GRV_layer.Layer outer, GRV_tree.Tree tree, GRV_query.Found one, bool is_with_children, List<int> starts, List<int> stops) {
+    int cursor = one.start;
+    int stop = one.stop;
+    if (one.offset.size() == 4) {
+        List<int> rows = line_starts(outer.text.split("\n"));
+        int size = outer.text.size();
+        int start_row = row_of(rows, one.start);
+        int stop_row = row_of(rows, one.stop);
+        cursor = offset_of(rows, start_row + one.offset[0], one.start - rows[start_row] + one.offset[1], size);
+        stop = offset_of(rows, stop_row + one.offset[2], one.stop - rows[stop_row] + one.offset[3], size);
+    }
+    if (!is_with_children && one.node >= 0) {
+        List<int> inner = GRV_query.named_kid_ranges(tree, one.node, one.start, one.stop);
+        for (int index in 0 .. inner.size() / 2) {
+            if (inner[index * 2] > cursor) {
+                outer.add_ranges(cursor, inner[index * 2], starts, stops);
+            }
+            if (inner[index * 2 + 1] > cursor) {
+                cursor = inner[index * 2 + 1];
+            }
+        }
+    }
+    outer.add_ranges(cursor, stop, starts, stops);
 }

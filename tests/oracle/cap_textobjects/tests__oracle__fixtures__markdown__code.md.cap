@@ -1,0 +1,15 @@
+@@ markdown tests/oracle/fixtures/markdown/code.md
+block.outer 0 0 1 0
+block.outer 2 0 7 0
+block.inner 3 0 6 0
+block.outer 8 0 12 0
+block.inner 9 0 11 0
+block.outer 17 0 27 0
+block.outer 17 2 18 0
+block.outer 19 2 24 0
+block.inner 20 2 23 2
+block.outer 25 2 26 0
+block.outer 27 2 30 0
+block.inner 28 2 29 2
+block.outer 31 0 33 0
+block.inner 32 0 33 0

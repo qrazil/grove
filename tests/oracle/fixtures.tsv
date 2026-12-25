@@ -63,6 +63,16 @@ tsx	tests/oracle/fixtures/tsx/component.tsx
 tsx	tests/oracle/fixtures/tsx/generic.tsx
 tsx	tests/oracle/fixtures/tsx/hooks.tsx
 tsx	tests/oracle/fixtures/tsx/text.tsx
+markdown	tests/oracle/fixtures/markdown/blocks.md
+markdown	tests/oracle/fixtures/markdown/code.md
+markdown	tests/oracle/fixtures/markdown/front.md
+markdown	tests/oracle/fixtures/markdown/html_links.md
+markdown	tests/oracle/fixtures/markdown/quotes.md
+markdown	tests/oracle/fixtures/markdown/tables.md
+markdown_inline	tests/oracle/fixtures/markdown_inline/code.txt
+markdown_inline	tests/oracle/fixtures/markdown_inline/emphasis.txt
+markdown_inline	tests/oracle/fixtures/markdown_inline/html.txt
+markdown_inline	tests/oracle/fixtures/markdown_inline/links.txt
 m31	tests/oracle/fixtures/m31/declarations.m31
 m31	tests/oracle/fixtures/m31/statements.m31
 m31	tests/oracle/fixtures/m31/expressions.m31

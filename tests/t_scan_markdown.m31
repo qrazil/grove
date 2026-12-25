@@ -1,0 +1,73 @@
+/* Markdown's two external scanners, driven directly: open blocks, line endings, delimiter runs and the saved state.
+ * Token indices are the order of the grammars' `externals` (GRV_scan_markdown, GRV_scan_markdown_inline). */
+
+import core.GRV_scan;
+import core.GRV_scan_markdown;
+import core.GRV_scan_markdown_inline;
+import tests.GRV_check;
+
+GRV_check.Check check = GRV_check.Check();
+
+// scan from `from`: [token index, where the token ends]
+List<int> run(GRV_scan.Scanner scanner, str text, int from, List<int> wanted) {
+    GRV_scan.ScanLexer lexer = GRV_scan.ScanLexer(text);
+    lexer.position = from;
+    lexer.token_start = from;
+    lexer.farthest = from;
+    List<bool> valid = [];
+    for (int index in 0 .. 47) {
+        valid.push(wanted.contains(index));
+    }
+    int token = scanner.scan(lexer, valid);
+    return [token, lexer.token_end()];
+}
+
+GRV_scan.Scanner blocks = GRV_scan_markdown.MarkdownScanner();
+bytes initial = blocks.save();
+// a quote opens a block, which the next line continues or closes
+str quote = "> a\n> b\n\nc";
+List<int> got = run(blocks, quote, 0, [4, 6, 15]);
+check.eq_int("`>` opens a quote", got[0], 4);
+check.eq_int("with the space after it", got[1], 2);
+check.eq_int("one open block is saved", blocks.save().size(), 6);
+got = run(blocks, quote, 3, [0, 1]);
+check.eq_int("a quoted line after it is a soft break", got[0], 1);
+got = run(blocks, quote, 4, [3]);
+check.eq_int("whose `> ` continues the block", got[0], 3);
+check.eq_int("up to the text", got[1], 6);
+got = run(blocks, quote, 7, [0, 1]);
+check.eq_int("a blank line after it is a line ending", got[0], 0);
+bytes saved = blocks.save();
+got = run(blocks, quote, 8, [2, 3]);
+check.eq_int("and closes the block", got[0], 2);
+blocks.restore(saved);
+got = run(blocks, quote, 8, [2, 3]);
+check.eq_int("again after a restore", got[0], 2);
+check.eq_int("nothing is open then", blocks.save().size(), 5);
+// fences, headings, lists, tables
+blocks.restore(initial);
+check.eq_int("a fence of four", run(blocks, "````c\n", 0, [25, 26])[0], 25);
+check.eq_int("is not closed by three", run(blocks, "```\n", 0, [28])[0], -1);
+check.eq_int("but by four", run(blocks, "````\n", 0, [28])[0], 28);
+blocks.restore([]);
+check.eq_int("### is a level 3 heading", run(blocks, "### x\n", 0, [6, 7, 8, 9, 10, 11])[0], 8);
+check.eq_int("1. is an ordered list marker", run(blocks, "1. x\n", 0, [18, 19])[0], 19);
+blocks.restore([]);
+check.eq_int("--- closes a setext heading", run(blocks, "---\n", 0, [13, 14, 15])[0], 13);
+check.eq_int("or is a break", run(blocks, "---\n", 0, [14, 15])[0], 14);
+check.eq_int("a header row with a delimiter row is a table", run(blocks, "a | b\n--|--\n", 0, [45])[0], 45);
+check.eq_int("of the same number of cells", run(blocks, "a | b\n--|--|--\n", 0, [45])[0], -1);
+check.eq_int("an invalid reading gets the error token", run(blocks, "x", 0, [41])[0], 40);
+// inline: runs of delimiters
+GRV_scan.Scanner inline = GRV_scan_markdown_inline.MarkdownInlineScanner();
+got = run(inline, "**a**", 0, [4]);
+check.eq_int("a run before a letter opens", got[0], 4);
+check.eq_int("one token per star", got[1], 1);
+check.eq_int("and the run stays open", run(inline, "**a**", 1, [4, 6])[0], 4);
+check.eq_int("a run after a letter closes", run(inline, "**a**", 3, [4, 6])[0], 6);
+inline.restore([]);
+check.eq_int("not after whitespace", run(inline, "a * b", 2, [4, 6, 8])[0], -1);
+check.eq_int("a code span needs its closing run", run(inline, "`a``", 0, [2, 14])[0], 14);
+check.eq_int("a span of two", run(inline, "``a`b``", 0, [2, 14])[0], 2);
+check.eq_int("closes on two", run(inline, "``a`b``", 5, [3])[0], 3);
+check.finish();
