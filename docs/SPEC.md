@@ -1671,6 +1671,26 @@ yet investigated, to be found before this is on the key path),
 for the tables, 30 ticks, `highlights` of 60 rows 1.8 ms, reparse after an edit 3.9 ms (10 000-node tree,
 89 tokens lexed; the same as the parser alone, not a regression).
 
+### 20.3a Layers: other languages inside a document
+
+`GRV_layer` and the layer part of `GRV_med`, built for markdown (inline content, fenced code) and used by any language
+that has an injections query (`add_queries(language, "injections", text)`) and whose injected languages were added.
+
+- **Included ranges by joining.** Where tree-sitter restricts the lexer to ranges of the document, a layer joins the bytes
+  of its ranges into a text of its own, parses that like any document and maps offsets back. The ranges are the
+  `@injection.content` node without its named children (`> ` in a quoted paragraph), with them under
+  `injection.include-children`; `#offset!` applies; `injection.combined` makes one layer of all pieces of a pattern.
+- **Language names** come from `injection.language` (property or capture) or a `#set-lang-from-info-string!` /
+  `#set-lang-from-mimetype!` directive (the text of its capture), through a table of aliases (`js`, `py`, `sh`, ...).
+- **Only what is visible.** The window is the last `highlights` call's rows and as many again on both sides; before the
+  first call, rows 0 to 60. `did_tick` finds and parses layers after the document's own parse; asking for rows not
+  covered queues the search again, and the version goes up when it changed something. Layers go 3 deep.
+- **Edits.** Ranges move with an edit at once, so old layers go on answering. The next search takes a layer over if language
+  and text (or start) are the same; a changed text is moved over its one differing stretch and reparsed incrementally.
+- `highlights` returns the document's spans, then each layer's, outer first: paint in order.
+
+Not done: `folds`, `indent`, `objects` and `selection_chain` inside layers; `injection.self` and `injection.parent`.
+
 ### 20.4 What the m3 side still has to do
 
 Convert the four types; call `did_tick` from its loop with a small budget and redraw when it returns true;
