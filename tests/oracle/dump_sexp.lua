@@ -57,7 +57,7 @@ for line in io.lines(manifest) do
     local ok, err = pcall(function()
       if parser_dir then vim.treesitter.language.add(lang, { path = parser_dir .. "/" .. lang .. ".so" }) end
       local parser = vim.treesitter.get_string_parser(text, lang)
-      local tree = parser:parse(true)[1]
+      local tree = parser:parse()[1]
       walk(tree:root(), out, 0, nil)
     end)
     local o = assert(io.open(out_dir .. "/" .. path:gsub("/", "__") .. ".sexp", "w"))
