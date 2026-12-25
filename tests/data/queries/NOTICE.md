@@ -29,3 +29,9 @@ refused): in the C files whole patterns were taken out or one entry removed:
 - `injections/c.scm`: four patterns naming `string_content`.
 
 The Lua and json files are unchanged.
+
+## toml, css, html, xml, rust, sql
+
+From the same two repositories and commits as above, unchanged. `html.scm`, `indents/html.scm` and
+`injections/html.scm` are the `html_tags` file followed by the `html` file, which inherits it. xml and sql
+have no textobjects file.
