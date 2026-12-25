@@ -49,3 +49,8 @@ python	tests/oracle/fixtures/python/strings.py
 python	tests/oracle/fixtures/python/control.py
 python	tests/oracle/fixtures/python/exprs.py
 python	tests/oracle/fixtures/python/indent.py
+m31	tests/oracle/fixtures/m31/declarations.m31
+m31	tests/oracle/fixtures/m31/statements.m31
+m31	tests/oracle/fixtures/m31/expressions.m31
+m31	tests/oracle/fixtures/m31/literals.m31
+m31	tests/oracle/fixtures/m31/prim.m31.txt

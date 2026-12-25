@@ -1,0 +1,56 @@
+/* Every statement form. */
+
+enum Step {
+    Stop;
+    Move(int);
+    Turn(int, str);
+}
+
+void work(Chan<int> results, int count) {
+    send(results, count);
+}
+
+int run(List<Step> steps) {
+    int total = 0;
+    const int most = 100;
+    for (Step step in steps) {
+        match (step) {
+            case Stop: {
+                break;
+            }
+            case Move(int step_size): {
+                total = total + step_size;
+            }
+            case Turn(int angle, _): {
+                if (angle == 0) {
+                    continue;
+                } else if (angle < 0) {
+                    total = total - 1;
+                } else {
+                    total = total + 1;
+                }
+            }
+        }
+    }
+    for (int i in 0 .. steps.size() - 1) {
+        while (total > most) {
+            total = total / 2;
+        }
+    }
+    return total;
+}
+
+void show(List<int> seen) {
+    const seen {
+        print(str(seen[0]));
+    }
+    return;
+}
+
+List<int> seen = [0; 4];
+seen[0] = run([Step.Move(3), Step.Stop, Step.Turn(90, "left")]);
+seen[1] = 2;
+show(seen);
+Chan<int> results = Chan<int>(1);
+spawn work(results, 7);
+print(str(recv(results)));

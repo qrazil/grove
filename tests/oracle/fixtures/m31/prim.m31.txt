@@ -1,0 +1,7 @@
+/* The standard library's seam to C; only the library may write it, so this file does not end in .m31. */
+
+prim int __now();
+pub prim void __copy(bytes from, bytes to);
+prim "c" int __k_sum(in bytes data[at .. at + count * 8], int at, int count);
+prim "c" nonblocking int __k_mix(in Array<int> state[0 .. 8], out bytes digest[0 .. size], int size in 16 | 32, range int rounds);
+prim "c" void __k_swap(inout bytes block[0 .. (n + 1) * 2], int n);
