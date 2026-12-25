@@ -1323,6 +1323,17 @@ pub type Link {
     pub bool has_error;
 }
 
+/// The visible children (anonymous ones too) of the node `parent`, in order.
+pub List<Link> children_of(GRV_tree.Tree tree, Link parent) {
+    Run runner = Run(Query(), tree, tree.lang, "");
+    List<Link> out = [];
+    for (View kid in runner.kids_of(View(parent.node, parent.start, parent.stop, -1, -1, []))) {
+        bool is_bad = tree.has_flag(kid.node, GRV_tree.FLAG_ERROR) || tree.has_flag(kid.node, GRV_tree.FLAG_HAS_ERROR);
+        out.push(Link(kid.node, kid.start, kid.stop, runner.type_of(kid), runner.is_named(kid), is_bad));
+    }
+    return out;
+}
+
 /** The visible nodes (anonymous ones too) that span the bytes [from, to), outermost first: tree-sitter's
  * `descendant_for_range` is the last of them, `parent` the one before. */
 pub List<Link> links_at(GRV_tree.Tree tree, int from, int upto) {

@@ -1,0 +1,3 @@
+# LANG<TAB>path: files only t_med_oracle reads, for the lines indents.scm aligns with an opening bracket
+python	tests/oracle/fixtures_indent/align.py
+c	tests/oracle/fixtures_indent/align.c

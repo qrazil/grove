@@ -1781,8 +1781,10 @@ used. `objects(document, kind, row, col)`: the captures named `kind` (including 
 contain the position, innermost first. `folds(document)`: `@fold` captures that span more than one row, once
 each. `injections(document)`: `@injection.content` ranges with the language from `#set! injection.language` or an
 `@injection.language` capture of the same match, `#offset!` applied; the editor parses them as separate trees
-(not done here). `indent(document, row)`: nvim-treesitter's `indent.lua` ported without `indent.align`
-(`@indent.begin/end/dedent/branch/ignore/zero/auto`, `indent.immediate`, `indent.start_at_same_line`), with
+(not done here). `indent(document, row)`: nvim-treesitter's `indent.lua` ported
+(`@indent.begin/end/dedent/branch/ignore/zero/auto/align`, `indent.immediate`, `indent.start_at_same_line`, and for
+`align` `indent.open_delimiter`, `close_delimiter`, `increment`, `avoid_last_matching_next`), with
 `Backend.shiftwidth` (default 4); -1 for "no opinion". `tests/t_med_oracle.m31` compares it line by line with
-nvim-treesitter's `get_indent` on the 45 fixtures (241 lines): all agree. Lines that depend on `indent.align`
-(aligned parameter lists in C) are the known gap and are not in the fixtures.
+nvim-treesitter's `get_indent` on the fixtures and on tests/oracle/fixtures_indent.tsv (aligned and hanging
+brackets in python and C): all agree but 9 of 2066 lines, which are markdown's. A text that ends inside a bracket has an
+ERROR as its root here; `indent` treats it as tree-sitter's ERROR under the root.

@@ -1,8 +1,7 @@
 /* The indentation GRV_med gives against nvim-treesitter's own, line by line, for the fixtures of
- * tests/oracle/fixtures.tsv (dumps in tests/oracle/ind, from tests/oracle/refresh_captures.sh).
- * `indent.align` is not implemented, so lines whose answer nvim takes from an aligned parameter list
- * are counted separately and must stay below the floor in `ALIGN_FLOOR`; so are markdown's, because nvim asks the
- * injected language inside fenced code and inline content. Every other line must agree. */
+ * tests/oracle/fixtures.tsv and tests/oracle/fixtures_indent.tsv (dumps in tests/oracle/ind, from
+ * tests/oracle/refresh_captures.sh). Markdown's lines are only counted, because nvim asks the injected language
+ * inside fenced code and inline content. Every other line must agree. */
 
 import core.GRV_med;
 import io;
@@ -26,7 +25,7 @@ Map<str, bool> loaded = {};
 int document = 0;
 int lines_checked = 0;
 int lines_differing = 0;
-for (str row in read_or_empty("tests/oracle/fixtures.tsv").split("\n")) {
+for (str row in (read_or_empty("tests/oracle/fixtures.tsv") + read_or_empty("tests/oracle/fixtures_indent.tsv")).split("\n")) {
     List<str> columns = row.split("\t");
     if (row.starts_with("#") || columns.size() < 2) {
         continue;
@@ -56,15 +55,28 @@ for (str row in read_or_empty("tests/oracle/fixtures.tsv").split("\n")) {
         if (got != want) {
             differing_here = differing_here + 1;
             lines_differing = lines_differing + 1;
-            if (language != "c" && language != "markdown") {
+            if (language != "markdown") {
                 print("DIFF " + path + " row " + parts[0] + ": got " + str(got) + " want " + str(want));
             }
         }
     }
-    if (language != "c" && language != "markdown") {
+    if (language != "markdown") {
         check.eq_int(path, differing_here, 0);
     }
 }
+
+/* An open bracket at the end of the text. Not compared with nvim: the trees of texts with errors differ, and nvim adds
+ * a level for `(ERROR "try" . ":")` to any ERROR. */
+int indent_after(GRV_med.Backend backend, int document, str text, int row) {
+    backend.parse(document, "python", text.split("\n"));
+    while (backend.version(document) < 1) {
+        backend.did_tick(1000000);
+    }
+    return backend.indent(document, row);
+}
+
+check.eq_int("under the first argument of an open call", indent_after(backend, document + 1, "def outer():\n    value = call(first,\n                 second,\n", 3), 17);
+check.eq_int("one level inside an open list", indent_after(backend, document + 2, "values = [\n    1,\n", 2), 4);
 print("indent lines checked " + str(lines_checked) + ", differing " + str(lines_differing));
-check.ok("C and markdown lines that differ stay few", lines_differing * 10 <= lines_checked);
+check.ok("markdown lines that differ stay few", lines_differing * 10 <= lines_checked);
 check.finish();

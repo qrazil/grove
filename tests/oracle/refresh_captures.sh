@@ -3,7 +3,8 @@
 #
 #   tests/oracle/cap/            captures of the highlights (tests/data/queries/LANG.scm)
 #   tests/oracle/cap_KIND/       captures of textobjects, folds, injections (tests/data/queries/KIND/LANG.scm)
-#   tests/oracle/ind/            nvim-treesitter's indentation of every line (tests/data/queries/indents/LANG.scm)
+#   tests/oracle/ind/            nvim-treesitter's indentation of every line (tests/data/queries/indents/LANG.scm),
+#                                also of the files in tests/oracle/fixtures_indent.tsv
 #
 #   GROVE_PARSER_DIR=/dir/with/json.so,c.so,lua.so NVIM_TS=/path/to/nvim-treesitter bash tests/oracle/refresh_captures.sh [MANIFEST]
 #
@@ -26,7 +27,9 @@ for kind in textobjects folds injections; do
     dump "$kind" "tests/data/queries/$kind" "tests/oracle/cap_$kind"
 done
 mkdir -p tests/oracle/ind
-awk -F'\t' '!/^#/ && NF >= 2 { print $1 "\ttests/data/queries/indents/" $1 ".scm\t" $2 }' "$manifest" \
+indent_manifests=("$manifest")
+[ $# -gt 0 ] || indent_manifests+=(tests/oracle/fixtures_indent.tsv)
+awk -F'\t' '!/^#/ && NF >= 2 { print $1 "\ttests/data/queries/indents/" $1 ".scm\t" $2 }' "${indent_manifests[@]}" \
     | while IFS=$'\t' read -r lang query path; do if [ -f "$query" ]; then printf '%s\t%s\t%s\n' "$lang" "$query" "$path"; fi; done > "$work/ind.tsv"
 nvim -u NONE --headless -l tests/oracle/dump_indent.lua "$work/ind.tsv" tests/oracle/ind
 echo "indent: $(wc -l < "$work/ind.tsv") files into tests/oracle/ind"
