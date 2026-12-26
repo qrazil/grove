@@ -104,6 +104,7 @@ make	tests/oracle/fixtures/make/conditionals.mk
 make	tests/oracle/fixtures/make/define.mk
 make	tests/oracle/fixtures/make/functions.mk
 make	tests/oracle/fixtures/make/rules.mk
+make	tests/oracle/fixtures/make/comments_in_conditionals.mk
 dockerfile	tests/oracle/fixtures/dockerfile/basic.dockerfile
 dockerfile	tests/oracle/fixtures/dockerfile/heredoc.dockerfile
 dockerfile	tests/oracle/fixtures/dockerfile/misc.dockerfile
