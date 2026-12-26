@@ -2,7 +2,8 @@
  * conflict resolution.
  *
  * 1. states are kernels of items `production * 64 + dot`, each item with a
- *    lookahead set, built from the start state outward;
+ *    lookahead set, built from the start state outward; items that differ only
+ *    in the symbols before the dot are one (`find_twins`);
  * 2. a new state with the same core as an existing one is merged into it only
  *    if that creates no conflict neither state had (Pager's idea, tested
  *    directly on the reduce and shift sets); otherwise it stays separate. Plain
@@ -112,6 +113,8 @@ type Gen {
     int width = 1;
     int term_count = 0;
     List<List<int>> prods_of = [];
+    // per item `production * 64 + dot`: the first item that means the same from there on (`find_twins`)
+    List<int> twin = [];
     List<int> nullable = [];
     List<int> first = [];
     List<List<int>> kernel = [];
@@ -139,6 +142,40 @@ type Gen {
     List<int> scratch = [];
     bool is_scratch_nullable = false;
     int accept_prod = 0;
+}
+
+/* Items whose productions make the same node and differ only in symbols before the dot are one item, as in
+ * tree-sitter's ParseItem: what has been read plays no part any more. `a + . b` and `a - . b` of equal
+ * precedence so lead to one state, which is what keeps the number of LR(1) states down. */
+void Gen.find_twins() {
+    Map<str, int> first_like = {};
+    for (int prod in 0 .. lang.prod_lhs.size()) {
+        int length = lang.prod_length[prod];
+        int start = lang.prod_start[prod];
+        // before the dot only fields and aliases count, after it everything
+        List<str> rest = [""];
+        for (int back in 1 .. length + 1) {
+            int step = start + length - back;
+            rest.push(str(lang.step_symbol[step]) + "," + str(lang.step_field[step]) + "," + str(lang.step_alias[step]) + "," + str(lang.step_prec[step]) + "," + str(lang.step_assoc[step]) + ";" + rest[back - 1]);
+        }
+        str read = str(lang.prod_lhs[prod]) + "," + str(length) + "," + str(lang.prod_dyn[prod]) + ";";
+        twin.push(prod * ITEM_SPAN);
+        for (int dot in 1 .. ITEM_SPAN) {
+            int item = prod * ITEM_SPAN + dot;
+            if (dot <= length) {
+                int step = start + dot - 1;
+                read = read + str(lang.step_field[step]) + "," + str(lang.step_alias[step]) + ";";
+                str key = read + str(lang.step_prec[step]) + "," + str(lang.step_assoc[step]) + "." + rest[length - dot];
+                int known = first_like.get(key).or(-1);
+                if (known < 0) {
+                    first_like.set(key, item);
+                } else {
+                    item = known;
+                }
+            }
+            twin.push(item);
+        }
+    }
 }
 
 int Gen.nonterminal_index(int symbol) {
@@ -410,7 +447,7 @@ bool Gen.did_spread_danger(int state, List<bool> can_tail_vanish) {
             int next = lang.step_symbol[lang.prod_start[prod]];
             int target = targets.get(next).or(-1);
             if (target >= 0) {
-                int item_index = item_at(kernel[target], prod * ITEM_SPAN + 1);
+                int item_index = item_at(kernel[target], twin[prod * ITEM_SPAN + 1]);
                 if (item_index >= 0) {
                     did_merge_bits(below, base, danger[target], item_index * width, width);
                 }
@@ -446,7 +483,7 @@ bool Gen.did_spread_danger(int state, List<bool> can_tail_vanish) {
         int next = lang.step_symbol[lang.prod_start[prod] + dot];
         int target = targets.get(next).or(-1);
         if (target >= 0) {
-            int next_index = item_at(kernel[target], items[item_index] + 1);
+            int next_index = item_at(kernel[target], twin[items[item_index] + 1]);
             if (next_index >= 0 && did_merge_bits(danger[state], item_index * width, danger[target], next_index * width, width)) {
                 did_grow = true;
             }
@@ -525,7 +562,7 @@ void Gen.build_lr1() {
                     bucket_items.push([]);
                     bucket_look.push([]);
                 }
-                bucket_items[slot].push(items[item_index] + 1);
+                bucket_items[slot].push(twin[items[item_index] + 1]);
                 for (int i in 0 .. width) {
                     bucket_look[slot].push(lookaheads[item_index * width + i]);
                 }
@@ -543,7 +580,7 @@ void Gen.build_lr1() {
                         bucket_items.push([]);
                         bucket_look.push([]);
                     }
-                    bucket_items[slot].push(prod * ITEM_SPAN + 1);
+                    bucket_items[slot].push(twin[prod * ITEM_SPAN + 1]);
                     for (int i in 0 .. width) {
                         bucket_look[slot].push(ahead[nonterminal_index(symbol) * width + i]);
                     }
@@ -565,7 +602,12 @@ void Gen.build_lr1() {
             List<int> sorted_look = [];
             for (int packed in order) {
                 int item_index = packed % 1048576;
-                sorted_items.push(bucket_items[slot][item_index]);
+                int item = packed / 1048576;
+                if (sorted_items.size() > 0 && sorted_items[sorted_items.size() - 1] == item) {
+                    did_merge_bits(sorted_look, sorted_look.size() - width, bucket_look[slot], item_index * width, width);
+                    continue;
+                }
+                sorted_items.push(item);
                 for (int i in 0 .. width) {
                     sorted_look.push(bucket_look[slot][item_index * width + i]);
                 }
@@ -910,6 +952,7 @@ Gen new_gen(GRV_lang.Lang lang, Table table, int width) {
         gen.prods_of[lang.prod_lhs[prod]].push(prod);
         gen.left_out.push(0);
     }
+    gen.find_twins();
     gen.accept_prod = gen.prods_of[lang.accept_symbol][0];
     return gen;
 }

@@ -1,0 +1,17 @@
+@@ c_sharp tests/oracle/fixtures/c_sharp/interpolation.cs
+class.outer 0 0 4 1
+function.outer 1 2 1 35
+block.outer 1 2 1 35
+block.inner 1 13 1 35
+function.outer 2 2 2 66
+block.outer 2 2 2 66
+block.inner 2 13 2 66
+call.outer 2 35 2 43
+parameter.inner 2 41 2 42
+function.outer 3 2 3 30
+block.outer 3 2 3 30
+block.inner 3 13 3 30
+function.inner 1 15 1 33
+function.inner 2 15 2 64
+function.inner 3 15 3 28
+class.inner 1 2 3 30

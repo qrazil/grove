@@ -516,22 +516,6 @@ void Parser.join(int other, List<int> heads, List<int> dyns) {
     work_token.remove_at(other);
 }
 
-/* Versions whose only action on `term` is the same reduction but for the symbols already read, such as Java's
- * `_type :: new .` and `primary_expression :: new .`, both a method_reference: for tree-sitter, whose items do
- * not remember those symbols, they are in one state. */
-void Parser.join_same_reduction(int index, int position, int term, List<int> heads, List<int> dyns, List<int> prods) {
-    int other = index + 1;
-    while (other < work_head.size()) {
-        int state = stack.state[work_head[other]];
-        if (work_position[other] == position && stack.scan[work_head[other]] == stack.scan[heads[0]] && single_action_kind(state, term) == GRV_lr.REDUCE && table.lang.is_same_reduction(prods[0], single_action_argument(state, term))) {
-            prods.push(single_action_argument(state, term));
-            join(other, heads, dyns);
-        } else {
-            other = other + 1;
-        }
-    }
-}
-
 /* One token for the version `index` of the work list, and for those in the same state at the same position: in
  * tree-sitter their stacks are one from here on, so they reduce together and the trees that come out are compared. */
 void Parser.process(int index) {
@@ -603,13 +587,6 @@ void Parser.process(int index) {
             break;
         }
     }
-    List<int> prods = [];
-    if (actions_end - found == 1 && keeper >= 0) {
-        for (int one in heads) {
-            prods.push(table.entries[found] % GRV_lr.ACTION_SPAN / 4);
-        }
-        join_same_reduction(index, position, term, heads, dyns, prods);
-    }
     bool is_fragile = actions_end - found > 1 || heads.size() > 1 || work_head.size() - index - 1 + next_head.size() > 0;
     for (int action_index in found .. actions_end) {
         int action = table.entries[action_index] % GRV_lr.ACTION_SPAN;
@@ -629,11 +606,7 @@ void Parser.process(int index) {
             List<int> tops = [];
             List<int> top_dyns = [];
             for (int member in 0 .. heads.size()) {
-                int production = argument;
-                if (prods.size() > 0) {
-                    production = prods[member];
-                }
-                int top = reduce(heads[member], production, position, examined, is_fragile);
+                int top = reduce(heads[member], argument, position, examined, is_fragile);
                 int reduced_dyn = dyns[member] + lang.prod_dyn[argument];
                 int same = 0;
                 while (same < tops.size() && !can_merge(tops[same], top)) {

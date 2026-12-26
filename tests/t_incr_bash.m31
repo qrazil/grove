@@ -1,5 +1,5 @@
 /* One mid-file edit of a bash script, and its undo: the incremental reparse gives the tree of a parse from
- * scratch, heredoc state and all. */
+ * scratch, heredoc state and all. Also: where a pipeline ends. */
 
 import core.GRV_edit;
 import core.GRV_glr;
@@ -50,6 +50,9 @@ match (GRV_grammar.load(read_or_empty("tests/data/bash/grammar.json"))) {
         str changed = source.substr(0, middle) + added + source.substr(middle, source.size());
         tree = reparse(check, "a line typed in a heredoc", lexer, tree, changed, middle, middle, middle + added.size());
         reparse(check, "and taken out again", lexer, tree, source, middle, middle + added.size(), middle);
+        // the third command of a pipeline once took the token of a reading in which a line break is a blank
+        check.ok("a line break ends a pipeline of three", GRV_glr.parse(lexer, "a | b | c\nd\n").sexp().contains("(pipeline\t0-9"));
+        check.ok("also before `fi`", !GRV_glr.parse(lexer, "if x; then\n  a | b | c\nfi\n").has_errors());
     }
 }
 check.finish();

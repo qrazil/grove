@@ -1,0 +1,25 @@
+@@ markdown_inline tests/oracle/fixtures/markdown_inline/tilde.txt
+(inline	0-61
+  (emphasis	0-4
+    (emphasis_delimiter	0-1)
+    (emphasis_delimiter	3-4))
+  (strong_emphasis	9-26
+    (emphasis_delimiter	9-10)
+    (emphasis_delimiter	10-11)
+    (emphasis_delimiter	24-25)
+    (emphasis_delimiter	25-26))
+  (strikethrough	30-40
+    (emphasis_delimiter	30-31)
+    (strikethrough	31-39
+      (emphasis_delimiter	31-32)
+      (emphasis	32-38
+        (emphasis_delimiter	32-33)
+        (emphasis_delimiter	37-38))
+      (emphasis_delimiter	38-39))
+    (emphasis_delimiter	39-40))
+  (emphasis	45-52
+    (emphasis_delimiter	45-46)
+    (emphasis_delimiter	51-52))
+  (strikethrough	57-60
+    (emphasis_delimiter	57-58)
+    (emphasis_delimiter	59-60)))

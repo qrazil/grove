@@ -1,0 +1,24 @@
+@@ markdown_inline tests/oracle/fixtures/markdown_inline/tilde.txt
+markup.italic 0 0 0 4
+conceal 0 0 0 1
+conceal 0 3 0 4
+markup.strong 0 9 0 26
+conceal 0 9 0 10
+conceal 0 10 0 11
+conceal 0 24 0 25
+conceal 0 25 0 26
+markup.strikethrough 0 30 0 40
+conceal 0 30 0 31
+markup.strikethrough 0 31 0 39
+conceal 0 31 0 32
+markup.italic 0 32 0 38
+conceal 0 32 0 33
+conceal 0 37 0 38
+conceal 0 38 0 39
+conceal 0 39 0 40
+markup.italic 0 45 0 52
+conceal 0 45 0 46
+conceal 0 51 0 52
+markup.strikethrough 0 57 0 60
+conceal 0 57 0 58
+conceal 0 59 0 60

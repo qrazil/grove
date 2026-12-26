@@ -49,6 +49,7 @@ python	tests/oracle/fixtures/python/strings.py
 python	tests/oracle/fixtures/python/control.py
 python	tests/oracle/fixtures/python/exprs.py
 python	tests/oracle/fixtures/python/indent.py
+python	tests/oracle/fixtures/python/soft_keywords.py
 javascript	tests/oracle/fixtures/javascript/classes.js
 javascript	tests/oracle/fixtures/javascript/control.js
 javascript	tests/oracle/fixtures/javascript/hello.js
@@ -73,6 +74,7 @@ markdown_inline	tests/oracle/fixtures/markdown_inline/code.txt
 markdown_inline	tests/oracle/fixtures/markdown_inline/emphasis.txt
 markdown_inline	tests/oracle/fixtures/markdown_inline/html.txt
 markdown_inline	tests/oracle/fixtures/markdown_inline/links.txt
+markdown_inline	tests/oracle/fixtures/markdown_inline/tilde.txt
 m31	tests/oracle/fixtures/m31/declarations.m31
 m31	tests/oracle/fixtures/m31/statements.m31
 m31	tests/oracle/fixtures/m31/expressions.m31
@@ -130,6 +132,7 @@ sql	tests/oracle/fixtures/sql/dollar.sql
 sql	tests/oracle/fixtures/sql/queries.sql
 sql	tests/oracle/fixtures/sql/schema.sql
 sql	tests/oracle/fixtures/sql/select.sql
+sql	tests/oracle/fixtures/sql/defaults.sql
 java	tests/oracle/fixtures/java/control.java
 java	tests/oracle/fixtures/java/generics.java
 java	tests/oracle/fixtures/java/hello.java
@@ -146,6 +149,7 @@ c_sharp	tests/oracle/fixtures/c_sharp/control.cs
 c_sharp	tests/oracle/fixtures/c_sharp/hello.cs
 c_sharp	tests/oracle/fixtures/c_sharp/strings.cs
 c_sharp	tests/oracle/fixtures/c_sharp/types.cs
+c_sharp	tests/oracle/fixtures/c_sharp/interpolation.cs
 bash	tests/oracle/fixtures/bash/hello.sh
 bash	tests/oracle/fixtures/bash/heredoc.sh
 bash	tests/oracle/fixtures/bash/expansions.sh
