@@ -5,7 +5,8 @@
  * fixtures_no_break.tsv holds texts without a last line break, whose last token meets the end of the text.
  *
  * The same texts are then edited in several places, and each edit is taken out again: the incremental tree must be the
- * one a parse from scratch gives, after the edit and after the undo. It is done here because the tables are built here.
+ * one a parse from scratch gives, after the edit and after the undo. And they are cut at the start of some rows and the
+ * rest is put back: a token may depend on text rows behind it. It is done here because the tables are built here.
  *
  * The parser under test is the LR/GLR one (GRV_glr). The PEG prototype is
  * checked on json in t_peg. */
@@ -88,6 +89,31 @@ void check_undo(GRV_check.Check check, GRV_lexer.Lexer lexer, str path, str text
     check.ok(path + ": edits and undos", true);
 }
 
+// cut `text` at the start of some of its rows, and put the rest back
+void check_rest(GRV_check.Check check, GRV_lexer.Lexer lexer, str path, str text) {
+    List<int> starts = [];
+    for (int index in 1 .. text.size()) {
+        if (text.byte_at(index - 1) == 10) {
+            starts.push(index);
+        }
+    }
+    str original = GRV_glr.parse(lexer, text).full();
+    int count = EDIT_PLACES;
+    if (starts.size() < count) {
+        count = starts.size();
+    }
+    for (int place in 0 .. count) {
+        int start = starts[starts.size() * place / count];
+        GRV_tree.Tree tree = GRV_glr.parse(lexer, text.substr(0, start));
+        GRV_edit.apply(tree, start, start, text.size());
+        if (GRV_glr.reparse(lexer, text, tree).full() != original) {
+            check.ok(path + ": the text from " + str(start) + " put back differs from a fresh parse", false);
+            return;
+        }
+    }
+    check.ok(path + ": rests put back", true);
+}
+
 Map<str, GRV_lexer.Lexer> lexers = {};
 str manifests = read_or_empty("tests/oracle/fixtures.tsv") + "\n" + read_or_empty("tests/oracle/fixtures_no_break.tsv");
 for (str row in manifests.split("\n")) {
@@ -125,6 +151,7 @@ for (str row in manifests.split("\n")) {
                 check.eq_str(path, tree.sexp(), want);
             }
             check_undo(check, lexer, path, text);
+            check_rest(check, lexer, path, text);
         }
     }
 }

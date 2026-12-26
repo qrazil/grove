@@ -63,6 +63,8 @@ match (GRV_grammar.load(read_or_empty("tests/data/bash/grammar.json"))) {
         tree = reparse(check, "a line typed in a heredoc", lexer, tree, changed, middle, middle, middle + added.size());
         // the statements of a repeat are joined by balancing, not by a reduction: they have a state too
         replay(check, "a string opens or closes before an if", lexer, "{", "\"", "", "}\nif v;then\")\"\n\"\"\n\"\"\nfi\n\"\"");
+        // the scanner reads on into the next row to see whether this is a regular expression, and gives up
+        replay(check, "what a scanner looked at before it gave up", lexer, "\"\" == , []\n", "", "}", "");
         reparse(check, "and taken out again", lexer, tree, source, middle, middle + added.size(), middle);
         // the third command of a pipeline once took the token of a reading in which a line break is a blank
         check.ok("a line break ends a pipeline of three", GRV_glr.parse(lexer, "a | b | c\nd\n").sexp().contains("(pipeline\t0-9"));
