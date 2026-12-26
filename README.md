@@ -71,6 +71,7 @@ parse, edit, highlights, objects, folds, indent, injections, selection.
 | `GRV_regex`, `GRV_lexer` | lexical rules to a code-point NFA and lazily built DFAs per set of valid terminals |
 | `GRV_tokens` | all terminals as one NFA, and which of them change what is read when they become valid together |
 | `GRV_glr`, `GRV_tree`, `GRV_edit` | the parser (graph-structured stack, resumable, incremental, recovering), the immutable tree and its dump, edits |
+| `GRV_indent` | the indents an indents.scm gives to a range of rows, for any tree and query |
 | `GRV_med` | the editor seam: `MED_ts`-shaped backend with a tick budget and a version per document |
 | `GRV_cache` | the versioned on-disk cache of LR tables |
 | `GRV_find`, `GRV_query` | Lua patterns and regex matching for predicates; the tree-sitter query subset Q0 over the visible tree |
