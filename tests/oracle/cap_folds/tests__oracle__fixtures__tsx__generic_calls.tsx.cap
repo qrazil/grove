@@ -1,0 +1,6 @@
+@@ tsx tests/oracle/fixtures/tsx/generic_calls.tsx
+fold 0 45 0 56
+fold 0 53 0 55
+fold 1 39 1 50
+fold 1 47 1 49
+fold 2 13 2 40
