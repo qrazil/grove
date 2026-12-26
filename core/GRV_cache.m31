@@ -31,7 +31,7 @@ import timer;
 /// the version of grove whose tables a file holds; tests check it against `deps`
 pub const str GROVE_VERSION = "0.8.0";
 // to be raised when the tables of the same grammar change within a version
-const int FORMAT = 2;
+const int FORMAT = 3;
 const int MODULUS = 1000000007;
 
 /// A hash of the text of a grammar.json: two polynomial hashes, written in hex.

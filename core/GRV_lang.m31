@@ -442,12 +442,23 @@ int Lang.aux_symbol(int content, int depth) {
     aux_count = aux_count + 1;
     int aux = add_symbol("aux_repeat" + str(aux_count), F_AUX, 0, -1);
     aux_ids.set(token_key, aux);
+    add_repeat(aux, content, depth);
+    return aux;
+}
+
+// the productions of `aux`, which stands for one or more of `content`
+void Lang.add_repeat(int aux, int content, int depth) {
     List<List<int>> inner = alternatives(content, -1, -1, 0, 0, true, depth + 1);
     for (List<int> alt in inner) {
         add_production(aux, alt);
     }
     add_production(aux, [0, aux, -1, -1, 0, 0, aux, -1, -1, 0, 0]);
-    return aux;
+}
+
+/* A hidden rule that is nothing but a REPEAT1 is its own auxiliary rule and is never inlined, as in tree-sitter's
+ * expand_repeats: its symbol comes before those of the rules after it, which decides between two readings. */
+bool Lang.is_own_repeat(int rule) {
+    return grammar.kind[grammar.rule_body[rule]] == GRV_grammar.REPEAT1 && grammar.rule_name[rule].starts_with("_") && !grammar.supertypes.contains(rule);
 }
 
 // is production `prod` the alternative `alt` of `lhs`
@@ -540,7 +551,7 @@ pub Lang build(GRV_grammar.Grammar grammar) {
     lang.symbol_flags[0] = F_TERMINAL;
     int rules = grammar.rule_name.size();
     for (int rule in 0 .. rules) {
-        lang.is_inlined.push(grammar.inline_rules.contains(rule));
+        lang.is_inlined.push(grammar.inline_rules.contains(rule) && !lang.is_own_repeat(rule));
     }
     // terminals, in rule order; a rule that is a bare token names its terminal
     for (int rule in 0 .. rules) {
@@ -602,14 +613,18 @@ pub Lang build(GRV_grammar.Grammar grammar) {
     for (int rule in 0 .. rules) {
         if (lang.rule_symbol[rule] < 0 && !lang.is_inlined[rule]) {
             int flags = F_NAMED;
-            if (!grammar.rule_name[rule].starts_with("_") && !grammar.supertypes.contains(rule)) {
+            if (lang.is_own_repeat(rule)) {
+                flags = F_AUX;
+            } else if (!grammar.rule_name[rule].starts_with("_") && !grammar.supertypes.contains(rule)) {
                 flags = flags + F_VISIBLE;
             }
             lang.rule_symbol[rule] = lang.add_symbol(grammar.rule_name[rule], flags, 0, -1);
         }
     }
     for (int rule in 0 .. rules) {
-        if (lang.rule_symbol[rule] >= lang.term_count) {
+        if (lang.rule_symbol[rule] >= lang.term_count && lang.is_own_repeat(rule)) {
+            lang.add_repeat(lang.rule_symbol[rule], grammar.first[grammar.rule_body[rule]], 0);
+        } else if (lang.rule_symbol[rule] >= lang.term_count) {
             for (List<int> alt in lang.alternatives(grammar.rule_body[rule], -1, -1, 0, 0, true, 0)) {
                 lang.add_production(lang.rule_symbol[rule], alt);
             }
