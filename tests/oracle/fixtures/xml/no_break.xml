@@ -1,0 +1,7 @@
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd">
+<svg width="10" height="20">
+  <style>rect { fill: red }</style>
+  <script>run(1)</script>
+  <g><rect x="1"
+           y="2"/></g>
+</svg>

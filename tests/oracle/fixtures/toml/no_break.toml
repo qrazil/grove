@@ -1,0 +1,12 @@
+escaped = "tab\t quote \" unicode \u00e9"
+empty = ""
+multi = """
+first line
+second "quoted" and ""two"" here
+folded \
+   line"""
+raw = '''
+no \escapes 'here' and ''here''
+'''
+closing = """ends with a quote""""
+literal = 'C:\path'

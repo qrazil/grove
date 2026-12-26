@@ -1,0 +1,24 @@
+? complex key
+: complex value
+? - a
+  - b
+: - c
+  - d
+? |
+  block key
+: >
+  block value
+"double": 1
+'single': 2
+&k anchored: 3
+!t tagged: 4
+*k : 5
+[a, b]: 6
+{c: d}: 7
+12: number
+~: nothing
+-1: negative
++.inf: infinite
+.nan: not a number
+0o17: octal
+1e3: float

@@ -545,12 +545,12 @@ int Parser.read_token(int head, int position, int valid) {
     return tokens.size() - 1;
 }
 
-/* The token the version `head` goes on with, as an index in `tokens`; `token_id` is the one it brought from the
+/* The token the version `head` goes on with, as an index in `tokens`; `carried` is the one it brought from the
  * state before the last reduction, or -1. */
-int Parser.token_for(int head, int position, int token_id) {
+int Parser.token_for(int head, int position, int carried) {
     int state = stack.state[head];
-    if (token_id >= 0 && (tokens[token_id].valid == table.valid_id[state] || has_action(state, tokens[token_id].term))) {
-        return token_id;
+    if (carried >= 0 && (tokens[carried].valid == table.valid_id[state] || has_action(state, tokens[carried].term))) {
+        return carried;
     }
     /* (else the state the token was read in joins contexts with other tokens, a blank before a word: the word is a
      * token of its own in an HTML attribute; tree-sitter does not join such states) */
@@ -560,7 +560,15 @@ int Parser.token_for(int head, int position, int token_id) {
         tokens.push(Token(position, extra_end, position, position, position, -1, stack.scan[head], stack.scan[head]));
         return tokens.size() - 1;
     }
-    return read_token(head, position, table.valid_id[state]);
+    int token_id = read_token(head, position, table.valid_id[state]);
+    if (tokens[token_id].term == 0 && lexer.nul_term >= 0 && !has_action(state, 0) && has_action(state, lexer.nul_term)) {
+        /* tree-sitter's lexer sees the character 0 at the end of the text: where the text may not end but that character
+         * may come, it is an empty token there (it ends the last statement of a Go file without a line break) */
+        Token end = tokens[token_id];
+        tokens.push(Token(position, lexer.nul_term, end.start, end.stop, end.examined, end.valid, end.scan_from, end.scan_to));
+        return tokens.size() - 1;
+    }
+    return token_id;
 }
 
 /* A token on which `state` reduces, if that one reduction, to an extra (a whole comment was read), is all it does on

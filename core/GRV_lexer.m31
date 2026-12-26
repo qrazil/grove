@@ -50,6 +50,8 @@ pub type Lexer {
     pub int dfa_states = 0;
     /// the valid set error recovery reads a token with
     pub int any_valid = -1;
+    /// the token that is the character NUL alone, or -1: see Parser.token_for
+    pub int nul_term = -1;
     List<int> any_terms = [];
     List<List<int>> sets = [];
     List<int> accept = [];
@@ -441,6 +443,9 @@ pub Lexer make(GRV_lr.Table table) {
     for (int term in 1 .. table.lang.term_count) {
         if (!lexer.is_content(term)) {
             lexer.any_terms.push(term);
+        }
+        if (table.lang.has_flag(term, GRV_lang.F_STRING) && table.lang.symbol_name[term] == "\0") {
+            lexer.nul_term = term;
         }
     }
     lexer.any_valid = table.valid_sets.size();

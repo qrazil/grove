@@ -2,10 +2,15 @@
  * tests/oracle/fixtures.tsv (the dumps in tests/oracle/ts come from
  * tests/oracle/refresh.sh). Node types, field names and byte ranges must be
  * identical; any difference is a failure, there is no floor yet.
+ * fixtures_no_break.tsv holds texts without a last line break, whose last token meets the end of the text.
+ *
+ * The same texts are then edited in several places, and each edit is taken out again: the incremental tree must be the
+ * one a parse from scratch gives, after the edit and after the undo. It is done here because the tables are built here.
  *
  * The parser under test is the LR/GLR one (GRV_glr). The PEG prototype is
  * checked on json in t_peg. */
 
+import core.GRV_edit;
 import core.GRV_glr;
 import core.GRV_grammar;
 import core.GRV_lang;
@@ -42,8 +47,50 @@ Option<GRV_lexer.Lexer> lexer_for(str language) {
     }
 }
 
+const int EDIT_PLACES = 12;
+
+// what `text` with [start, stop) replaced by `added` is
+str replaced(str text, int start, int stop, str added) {
+    return text.substr(0, start) + added + text.substr(stop, text.size());
+}
+
+/* Type a line break, a quote and a letter, and delete a character, each in some places spread over `text`, and undo each;
+ * the first tree that differs from a fresh parse is told and ends it. */
+void check_undo(GRV_check.Check check, GRV_lexer.Lexer lexer, str path, str text) {
+    GRV_tree.Tree tree = GRV_glr.parse(lexer, text);
+    str original = tree.full();
+    List<str> kinds = ["\n", "\"", "x", ""];
+    for (int place in 0 .. EDIT_PLACES * kinds.size()) {
+        str added = kinds[place % kinds.size()];
+        int start = text.size() * place / (EDIT_PLACES * kinds.size());
+        while (start < text.size() && (text.byte_at(start) & 192) == 128) {
+            start = start + 1;
+        }
+        int stop = start;
+        if (added == "" && start < text.size() && text.byte_at(start) < 128) {
+            stop = start + 1;
+        }
+        str changed = replaced(text, start, stop, added);
+        str where = path + ": '" + added + "' for [" + str(start) + "," + str(stop) + ")";
+        GRV_edit.apply(tree, start, stop, start + added.size());
+        tree = GRV_glr.reparse(lexer, changed, tree);
+        if (tree.full() != GRV_glr.parse(lexer, changed).full()) {
+            check.ok(where + " differs from a fresh parse", false);
+            return;
+        }
+        GRV_edit.apply(tree, start, start + added.size(), stop);
+        tree = GRV_glr.reparse(lexer, text, tree);
+        if (tree.full() != original) {
+            check.ok(where + " and its undo differ from a fresh parse", false);
+            return;
+        }
+    }
+    check.ok(path + ": edits and undos", true);
+}
+
 Map<str, GRV_lexer.Lexer> lexers = {};
-for (str row in read_or_empty("tests/oracle/fixtures.tsv").split("\n")) {
+str manifests = read_or_empty("tests/oracle/fixtures.tsv") + "\n" + read_or_empty("tests/oracle/fixtures_no_break.tsv");
+for (str row in manifests.split("\n")) {
     List<str> columns = row.split("\t");
     if (row.starts_with("#") || columns.size() < 2) {
         continue;
@@ -70,12 +117,14 @@ for (str row in read_or_empty("tests/oracle/fixtures.tsv").split("\n")) {
             continue;
         }
         case Some(GRV_lexer.Lexer lexer): {
-            GRV_tree.Tree tree = GRV_glr.parse(lexer, read_or_empty(path));
+            str text = read_or_empty(path);
+            GRV_tree.Tree tree = GRV_glr.parse(lexer, text);
             if (tree.has_errors()) {
                 check.ok(path + ": the tree has errors", false);
             } else {
                 check.eq_str(path, tree.sexp(), want);
             }
+            check_undo(check, lexer, path, text);
         }
     }
 }

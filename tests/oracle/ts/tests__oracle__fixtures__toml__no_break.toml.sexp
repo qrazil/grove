@@ -1,0 +1,24 @@
+@@ toml tests/oracle/fixtures/toml/no_break.toml
+(document	0-229
+  (pair	0-41
+    (bare_key	0-7)
+    (string	10-41
+      (escape_sequence	14-16)
+      (escape_sequence	23-25)
+      (escape_sequence	34-40)))
+  (pair	42-52
+    (bare_key	42-47)
+    (string	50-52))
+  (pair	53-128
+    (bare_key	53-58)
+    (string	61-128
+      (escape_sequence	116-118)))
+  (pair	129-174
+    (bare_key	129-132)
+    (string	135-174))
+  (pair	175-209
+    (bare_key	175-182)
+    (string	185-209))
+  (pair	210-229
+    (bare_key	210-217)
+    (string	220-229)))
