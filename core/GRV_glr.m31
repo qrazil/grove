@@ -890,9 +890,24 @@ int Parser.reuse_candidate(int position, int state) {
     return -1;
 }
 
+/* The state the parser was in after the last token of `node`, or -1 if that is not certain. Everything that ends with
+ * that token was reduced on the token after it, which was read in this state. */
+int Parser.state_after(int node) {
+    int current = node;
+    while (tree.kid_count[current] > 0) {
+        current = tree.kids[tree.kid_at[current] + tree.kid_count[current] - 1];
+    }
+    if (tree.node_symbol[current] >= table.lang.term_count || tree.state_in[current] < 0 || single_action_kind(tree.state_in[current], tree.node_symbol[current]) != GRV_lr.SHIFT) {
+        return -1;
+    }
+    return single_action_argument(tree.state_in[current], tree.node_symbol[current]);
+}
+
 void Parser.try_reuse() {
     int head = next_head[0];
     int position = next_position[0];
+    // where a parse from scratch would have read the token at `position`, if it is not the state of `head`
+    int read_state = -1;
     while (true) {
         settle_at(head);
         int state = stack.state[head];
@@ -902,6 +917,12 @@ void Parser.try_reuse() {
             continue;
         }
         reuse_head = head;
+        if (carried_token < 0 && read_state >= 0) {
+            int token_id = read_token(head, position, table.valid_id[read_state]);
+            if (has_action(state, tokens[token_id].term)) {
+                carried_token = token_id;
+            }
+        }
         int node = reuse_candidate(position, state);
         if (node < 0) {
             break;
@@ -929,6 +950,9 @@ void Parser.try_reuse() {
         position = position + tree.total(node);
         carried_token = -1;
         tokens = [];
+        if (!is_extra) {
+            read_state = state_after(node);
+        }
         if (is_tracing) {
             trace.push("reuse symbol " + str(symbol) + " at " + str(position) + " total " + str(tree.total(node)) + " state " + str(state) + " -> " + str(target) + " flags " + str(tree.flags[node]));
         }
