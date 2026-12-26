@@ -17,7 +17,8 @@
  * not an error and not fragile, that was made in this very parse state, and whose
  * first token the lexer would produce again, the node is pushed whole.
  * Fragile means built while there was more than one version or from a state with
- * several actions: its shape may depend on context, so it is never reused.
+ * several actions: its shape may depend on context. A node that covers all of the text
+ * the versions disagreed about is not fragile (Tree.settle).
  *
  * Errors: when every version is stuck, the parser looks at most 16 entries down
  * the stack for a state that accepts the token and wraps what lies above it in an
@@ -55,6 +56,9 @@ type Stack {
      * holds an error): equal hashes mean the same shape, which is what lets two versions merge */
     List<int> shape = [];
     List<int> shape_other = [];
+    /* 1 for an entry that was the top of the only version, if no version of a later fork reduced across it: how the
+     * text after it was read, by all versions, does not depend on what is under it */
+    List<int> settled = [];
 }
 
 int Stack.push(int top_state, int under, int tree_node, bool is_extra, int scan_index, int error_mark) {
@@ -66,6 +70,7 @@ int Stack.push(int top_state, int under, int tree_node, bool is_extra, int scan_
         shape.push(code);
         shape_other.push(code);
     }
+    settled.push(0);
     scan.push(scan_index);
     state.push(top_state);
     parent.push(under);
@@ -87,6 +92,7 @@ int Stack.copy_entry(Stack old, int from, int under) {
     scan.push(old.scan[from]);
     shape.push(old.shape[from]);
     shape_other.push(old.shape_other[from]);
+    settled.push(old.settled[from]);
     return state.size() - 1;
 }
 
@@ -129,6 +135,10 @@ pub type Parser {
     List<Token> tokens = [];
     // the token read before the reductions try_reuse made, for the round that follows it (-1: none)
     int carried_token = -1;
+    // the entry the last fork began on, or the lowest one its versions have reduced to since
+    int fork_floor = 0;
+    // how far any token read so far looked
+    int examined_most = 0;
     int done_head = -1;
     int done_dyn = 0;
     int dead_head = -1;
@@ -219,6 +229,11 @@ int Parser.reduce(int head, int production, int position, int examined, bool is_
         tree.scan_out[node] = stack.scan[head];
         tree.state_in[node] = stack.state[head];
     }
+    if (is_fragile) {
+        unsettle(current);
+    } else if (stack.settled[current] == 1) {
+        tree.settle(node, examined_most - node_end);
+    }
     int target = goto_state(stack.state[current], lhs);
     int scan_index = stack.scan[head];
     int top = stack.push(target, current, node, is_extra, scan_index, error_mark_of(node));
@@ -226,6 +241,20 @@ int Parser.reduce(int head, int production, int position, int examined, bool is_
         top = stack.push(target, top, extra_node, true, scan_index, error_mark_of(extra_node));
     }
     return top;
+}
+
+// a version of the present fork reduced to entry `floor`: those above it, which the versions share, are not settled
+void Parser.unsettle(int floor) {
+    while (fork_floor > floor) {
+        stack.settled[fork_floor] = 0;
+        fork_floor = stack.parent[fork_floor];
+    }
+}
+
+// the version with the top `head` is the only one
+void Parser.settle_at(int head) {
+    stack.settled[head] = 1;
+    fork_floor = head;
 }
 
 /* -1 if the tree `left` sorts before `right`, 1 if after, 0 if they are the same shape: compared
@@ -452,7 +481,9 @@ int Parser.accept(int head) {
     return root;
 }
 
-void Parser.note_dead(int head, int position, int term, int start, int stop, int examined) {
+/* Recovery starts from the version that got furthest, the first of them; but a version that was the only one left when it
+ * got stuck comes before those that died earlier: a parse that reuses the nodes it made never sees them. */
+void Parser.note_dead(int head, int position, int term, int start, int stop, int examined, bool is_only) {
     if (is_tracing) {
         trace.push("stuck in state " + str(stack.state[head]) + " at " + str(start) + " token " + str(term));
     }
@@ -467,7 +498,7 @@ void Parser.note_dead(int head, int position, int term, int start, int stop, int
         }
         entry = stack.parent[entry];
     }
-    if (dead_head < 0 || start > dead_start) {
+    if (dead_head < 0 || is_only || start > dead_start) {
         dead_head = head;
         dead_position = position;
         dead_term = term;
@@ -493,6 +524,9 @@ int Parser.read_token(int head, int position, int valid) {
     lexer.restore_scanner(tree.scan_states[scan_from]);
     lexer.scan(text, position, valid);
     lexed_tokens = lexed_tokens + 1;
+    if (lexer.token_examined > examined_most) {
+        examined_most = lexer.token_examined;
+    }
     Token token = Token(position, lexer.token_term, lexer.token_start, lexer.token_end, lexer.token_examined, valid, scan_from, scan_from);
     if (lexer.has_external_token) {
         token.scan_to = tree.scan_id(lexer.save_scanner());
@@ -591,6 +625,10 @@ void Parser.process(int index) {
             other = other + 1;
         }
     }
+    bool is_only = heads.size() + work_head.size() - index - 1 + next_head.size() == 1;
+    if (is_only) {
+        settle_at(head);
+    }
     int token_id = token_for(head, position, work_token[index]);
     Token token = tokens[token_id];
     int term = token.term;
@@ -599,7 +637,7 @@ void Parser.process(int index) {
     int examined = token.examined;
     if (term < 0) {
         for (int one in heads) {
-            note_dead(one, position, term, start, stop, examined);
+            note_dead(one, position, term, start, stop, examined, is_only);
         }
         return;
     }
@@ -623,7 +661,7 @@ void Parser.process(int index) {
             }
         } else {
             for (int one in heads) {
-                note_dead(one, position, term, start, stop, examined);
+                note_dead(one, position, term, start, stop, examined, is_only);
             }
         }
         return;
@@ -646,7 +684,7 @@ void Parser.process(int index) {
         }
         join_same_reduction(index, position, token_id, heads, dyns, prods);
     }
-    bool is_fragile = actions_end - found > 1 || heads.size() > 1 || work_head.size() - index - 1 + next_head.size() > 0;
+    bool is_fragile = actions_end - found > 1 || !is_only;
     for (int action_index in found .. actions_end) {
         int action = table.entries[action_index] % GRV_lr.ACTION_SPAN;
         int kind = action % 4;
@@ -742,12 +780,22 @@ void Parser.cursor_advance() {
     }
 }
 
+// into the cursor's node, to its first child that is not empty (they all start where the node does)
 void Parser.cursor_descend() {
     int top = cursor_node.size() - 1;
-    int node = cursor_node[top];
-    cursor_node.push(tree.kids[tree.kid_at[node]]);
+    int child = first_child(cursor_node[top]);
+    cursor_node.push(tree.kids[tree.kid_at[cursor_node[top]] + child]);
     cursor_position.push(cursor_position[top]);
-    cursor_index.push(0);
+    cursor_index.push(child);
+}
+
+// the index of the first child of `node` that is not empty; there is one when the node has children and is not empty itself
+int Parser.first_child(int node) {
+    int index = 0;
+    while (tree.total(tree.kids[tree.kid_at[node] + index]) == 0) {
+        index = index + 1;
+    }
+    return index;
 }
 
 // the leftmost leaf of `node`, or -1 if there is none
@@ -817,7 +865,9 @@ bool Parser.can_reuse(int node, int position, int state) {
     return token.term == leaf_symbol && token.start == position + tree.padding[leaf] && token.stop - token.start == tree.size[leaf];
 }
 
-// an old node that starts exactly at `position` and can be reused in `state`, or -1; the cursor stays on it
+/* An old node that starts exactly at `position` and can be reused in `state`, or -1. The cursor ends on it, and stays
+ * on the outermost node that starts there when there is none: an empty token or a reduction may bring the parser to
+ * the state of one of them without moving it (the end of a list item before the next item). */
 int Parser.reuse_candidate(int position, int state) {
     while (cursor_node.size() > 0) {
         int top = cursor_node.size() - 1;
@@ -827,25 +877,23 @@ int Parser.reuse_candidate(int position, int state) {
             return -1;
         }
         int total = tree.total(node);
-        if (total == 0 || node_position + total <= position) {
+        if (total == 0 || node_position + total <= position || (node_position < position && tree.kid_count[node] == 0)) {
             cursor_advance();
-            continue;
-        }
-        if (node_position < position) {
-            if (tree.kid_count[node] > 0) {
-                cursor_descend();
-            } else {
-                cursor_advance();
-            }
-            continue;
-        }
-        if (can_reuse(node, position, state)) {
-            return node;
-        }
-        if (tree.kid_count[node] > 0) {
+        } else if (node_position < position) {
             cursor_descend();
         } else {
-            cursor_advance();
+            int depth = 0;
+            while (!can_reuse(node, position, state)) {
+                if (tree.kid_count[node] == 0) {
+                    return -1;
+                }
+                node = tree.kids[tree.kid_at[node] + first_child(node)];
+                depth = depth + 1;
+            }
+            for (int level in 0 .. depth) {
+                cursor_descend();
+            }
+            return node;
         }
     }
     return -1;
@@ -855,6 +903,7 @@ void Parser.try_reuse() {
     int head = next_head[0];
     int position = next_position[0];
     while (true) {
+        settle_at(head);
         int state = stack.state[head];
         int extra_end = end_of_extra(state);
         if (extra_end >= 0) {
@@ -960,9 +1009,12 @@ void Parser.recover() {
         }
     }
     if (dead_term >= 0 && stuck_count < 3) {
+        // what recovery does depends on the entries it looks at
+        fork_floor = head;
         int current = stack.parent[head];
         List<int> above = [stack.node[head]];
         while (current >= 0 && above.size() <= reach) {
+            unsettle(current);
             if (stack.extra[current] == 0 && has_action(stack.state[current], dead_term)) {
                 int top = head;
                 if (above.size() > 1 || !is_error_top(head)) {
@@ -1034,6 +1086,7 @@ void Parser.compact_stack() {
         }
         next_head[index] = moved.get(next_head[index]).or(-1);
     }
+    fork_floor = moved.get(fork_floor).or(0);
     stack = fresh;
     stack_compactions = stack_compactions + 1;
     stack_limit = stack.state.size() * 4;

@@ -163,12 +163,13 @@ int Tree.build(int symbol, int prod, List<int> children, int node_flags, int red
     }
     int first_padding = 0;
     int whole = 0;
-    int last_window = 0;
+    // how far past the end of the last child any child's shape depended on
+    int window = 0;
     int all_flags = node_flags;
     bool is_open = false;
     for (int child in children) {
         whole = whole + padding[child] + size[child];
-        last_window = lookahead[child];
+        window = max_of(window - padding[child] - size[child], lookahead[child]);
         if (has_flag(child, FLAG_ERROR) || has_flag(child, FLAG_HAS_ERROR)) {
             if (!has_flag_in(all_flags, FLAG_HAS_ERROR)) {
                 all_flags = all_flags + FLAG_HAS_ERROR;
@@ -193,14 +194,10 @@ int Tree.build(int symbol, int prod, List<int> children, int node_flags, int red
             all_flags = all_flags + FLAG_FRAGILE;
         }
     }
-    int window = last_window;
-    if (reduce_lookahead > window) {
-        window = reduce_lookahead;
-    }
     node_symbol.push(symbol);
     padding.push(first_padding);
     size.push(whole - first_padding);
-    lookahead.push(window);
+    lookahead.push(max_of(window, reduce_lookahead));
     production.push(prod);
     flags.push(all_flags);
     kid_at.push(kids.size());
@@ -219,6 +216,15 @@ int Tree.build(int symbol, int prod, List<int> children, int node_flags, int red
         kids.push(child);
     }
     return node_symbol.size() - 1;
+}
+
+/** `node` does not depend on what is around it though its first or last child does: it covers all of the text that was
+ * read in several ways, and `reach` bytes past its end. */
+pub void Tree.settle(int node, int reach) {
+    if (has_flag(node, FLAG_FRAGILE)) {
+        flags[node] = flags[node] - FLAG_FRAGILE;
+        lookahead[node] = max_of(lookahead[node], reach);
+    }
 }
 
 /** Add `child` at the end of `node`, a node with children that no root and no other node holds yet (an ERROR that
