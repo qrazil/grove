@@ -29,6 +29,7 @@ pub const int ASSOC_LEFT = 1;
 pub const int ASSOC_RIGHT = 2;
 const int MAX_ALTERNATIVES = 20000;
 const int STRIDE = 5;
+const int HASH_MODULUS = 1000000007;
 const int NAME_PRECEDENCE = 1000000000;
 
 pub type Lang {
@@ -61,7 +62,8 @@ pub type Lang {
     Map<str, int> terminal_ids = {};
     Map<str, int> aux_ids = {};
     Map<str, bool> anonymous_keys = {};
-    Map<str, bool> seen_productions = {};
+    // the productions by a hash of their steps
+    Map<int, List<int>> seen_productions = {};
     Map<int, str> node_keys = {};
     Map<str, int> field_ids = {};
     Map<str, int> precedence_ids = {};
@@ -448,19 +450,34 @@ int Lang.aux_symbol(int content, int depth) {
     return aux;
 }
 
-void Lang.add_production(int lhs, List<int> alt) {
-    str signature = str(lhs);
-    for (int value in alt) {
-        signature = signature + "," + str(value);
+// is production `prod` the alternative `alt` of `lhs`
+bool Lang.is_production(int prod, int lhs, List<int> alt) {
+    if (prod_lhs[prod] != lhs || prod_dyn[prod] != alt[0] || prod_length[prod] * STRIDE + 1 != alt.size()) {
+        return false;
     }
-    match (seen_productions.get(signature)) {
-        case Some(bool known): {
+    for (int index in 0 .. prod_length[prod]) {
+        int step = prod_start[prod] + index;
+        int cursor = 1 + index * STRIDE;
+        if (step_symbol[step] != alt[cursor] || step_field[step] != alt[cursor + 1] || step_alias[step] != alt[cursor + 2] || step_prec[step] != alt[cursor + 3] || step_assoc[step] != alt[cursor + 4]) {
+            return false;
+        }
+    }
+    return true;
+}
+
+void Lang.add_production(int lhs, List<int> alt) {
+    int hash = lhs;
+    for (int value in alt) {
+        hash = (hash * 1000003 + value) % HASH_MODULUS;
+    }
+    List<int> alike = seen_productions.get(hash).or([]);
+    for (int known in alike) {
+        if (is_production(known, lhs, alt)) {
             return;
         }
-        case None: {
-        }
     }
-    seen_productions.set(signature, true);
+    alike.push(prod_lhs.size());
+    seen_productions.set(hash, alike);
     prod_lhs.push(lhs);
     prod_start.push(step_symbol.size());
     prod_dyn.push(alt[0]);
