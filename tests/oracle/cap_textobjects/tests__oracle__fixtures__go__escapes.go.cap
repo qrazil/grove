@@ -1,0 +1,9 @@
+@@ go tests/oracle/fixtures/go/escapes.go
+assignment.outer 2 0 2 24
+assignment.lhs 2 4 2 5
+assignment.rhs 2 8 2 24
+assignment.inner 2 8 2 24
+assignment.outer 3 0 3 14
+assignment.lhs 3 4 3 5
+assignment.rhs 3 8 3 14
+assignment.inner 3 8 3 14

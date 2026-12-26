@@ -37,6 +37,7 @@ c	tests/oracle/fixtures/c/micro/u.c
 c	tests/oracle/fixtures/c/micro/v.c
 c	tests/oracle/fixtures/c/micro/resolve.c
 c	tests/oracle/fixtures/c/micro/macro_comment.c
+c	tests/oracle/fixtures/c/hex_escape.c
 lua	tests/oracle/fixtures/lua/hello.lua
 lua	tests/oracle/fixtures/lua/strings.lua
 lua	tests/oracle/fixtures/lua/comments.lua
@@ -143,6 +144,7 @@ go	tests/oracle/fixtures/go/control.go
 go	tests/oracle/fixtures/go/hello.go
 go	tests/oracle/fixtures/go/literals.go
 go	tests/oracle/fixtures/go/types.go
+go	tests/oracle/fixtures/go/escapes.go
 cpp	tests/oracle/fixtures/cpp/control.cpp
 cpp	tests/oracle/fixtures/cpp/hello.cpp
 cpp	tests/oracle/fixtures/cpp/strings.cpp

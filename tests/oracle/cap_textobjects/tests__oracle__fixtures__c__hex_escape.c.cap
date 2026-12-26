@@ -1,0 +1,11 @@
+@@ c tests/oracle/fixtures/c/hex_escape.c
+assignment.outer 0 0 0 29
+assignment.inner 0 5 0 28
+assignment.inner 0 5 0 28
+assignment.lhs 0 5 0 7
+assignment.rhs 0 10 0 28
+assignment.outer 1 0 1 16
+assignment.inner 1 5 1 15
+assignment.inner 1 5 1 15
+assignment.lhs 1 5 1 6
+assignment.rhs 1 9 1 15
