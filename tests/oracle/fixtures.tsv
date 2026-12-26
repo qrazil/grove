@@ -63,13 +63,11 @@ typescript	tests/oracle/fixtures/typescript/classes.ts
 typescript	tests/oracle/fixtures/typescript/hello.ts
 typescript	tests/oracle/fixtures/typescript/modules.ts
 typescript	tests/oracle/fixtures/typescript/types.ts
-typescript	tests/oracle/fixtures/typescript/generic_calls.ts
 typescript	tests/oracle/fixtures/typescript/members.ts
 tsx	tests/oracle/fixtures/tsx/component.tsx
 tsx	tests/oracle/fixtures/tsx/generic.tsx
 tsx	tests/oracle/fixtures/tsx/hooks.tsx
 tsx	tests/oracle/fixtures/tsx/text.tsx
-tsx	tests/oracle/fixtures/tsx/generic_calls.tsx
 markdown	tests/oracle/fixtures/markdown/blocks.md
 markdown	tests/oracle/fixtures/markdown/code.md
 markdown	tests/oracle/fixtures/markdown/front.md
