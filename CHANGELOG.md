@@ -7,6 +7,9 @@
 - Fixes: an ini line break typed and undone left an ERROR; a Go file without a last line break was an ERROR; bash took
   assignments in a block for those of the next row; two ways an incremental bash tree differed from a fresh one; a quote
   typed in Python, or `<` in bash, read the rest of the file again.
+- The parser's versions share one graph of stacks, as tree-sitter's do: readings that reach the same state at the same place
+  go on as one version and the better one is chosen when a reduction takes it off. Before, bash with a few rows of
+  `a | b | c`, or one pipeline of nine, had an ERROR root: the readings multiplied until the right one was dropped.
 - **Tables of bash, dockerfile, lua, make, markdown_inline, xml and yaml changed**; cache format 3.
 
 ## 0.8.0 (the tick budget, objects, folds, indent, injections)

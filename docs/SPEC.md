@@ -1530,6 +1530,8 @@ merged only when the stack entry under their top was the very same entry. A seco
 two readings of the first one into four versions, and with three `free(p);` in a row the 16-version cap
 dropped the better reading. 0.6.0 changes three things:
 
+(The first two were replaced after 0.8.0: the versions share one graph now, section 22.)
+
 - two versions at the same position merge when their stacks have the same shape: the same states from
   the bottom, errors in the same entries (two polynomial hashes kept per stack entry) and the same scanner
   state. This is the effect of tree-sitter's graph-structured stack, which links such stacks into one;
@@ -1793,3 +1795,34 @@ The algorithm is a module of its own, `GRV_indent`, for an editor that keeps its
 width, tab).columns(first, last)` runs the query once for the whole range (`=` over a file), counts a tab as `tab` columns, and lets
 a row aligned with a bracket follow the bracket when an earlier row of the range moved. A result below 0 leaves the row as it is.
 `Backend.indent` is this with one row and a tab of 1, which is how nvim-treesitter counts.
+
+## 22. The versions share one graph (after 0.8.0)
+
+Up to 0.8.0 each version had a stack of its own, and two versions became one only when all states from the bottom up were
+the same. Where a grammar leaves the reading of a row open until a later token, the readings of the next row came on top of
+each of them: bash reads `a | b | c` with the line break as the end of the statement or as a blank before the next word,
+and every row multiplied the versions, up to a limit of 64 that then dropped the right one (an ERROR over the whole text).
+
+`GRV_glr.Stack` is now a graph as in tree-sitter's `stack.c`. An entry has up to 8 links, each to the entry it was reached
+from with the node read on the way:
+
+- versions in the same state, at the same place in the text and with the same scanner state become one entry with the links
+  of both (`Parser.merge`, `ts_stack_merge`). Links with nodes that look alike (symbol, size, number of children) are not
+  kept twice: with the same entry under them one goes, and entries under them that can be one become one (`add_link`,
+  `stack_node_add_link`);
+- a reduction follows all ways down (`Parser.paths_down`, at most 64). Those that end on the same entry are readings of the
+  same text: the best becomes the node (`Parser.should_replace`, `ts_parser__select_children`: errors, then dynamic
+  precedence, then `ts_subtree_compare`). Each other end is a version of its own;
+- a version moves until it is as far as the one before it, then the next has its turn, and versions meet only after all had
+  theirs. When they meet decides which nodes are built twice and compared, so the turns are those of `ts_parser_parse`;
+- 6 versions are kept after a round, those with the highest dynamic precedence first, and at most 10 exist during one.
+
+For reuse, a version counts as the only one when no other is alive and no entry of its stack has several links
+(`Parser.is_ambiguous`) and none has finished: what is reduced before that depends on more than its own text and is fragile. Recovery goes on
+from the first of the readings.
+
+Known differences: Python's `a = [*x.shape]`, a list with one starred attribute, is `list_splat (attribute)` in grove,
+as Python reads it, and `attribute (list_splat x) shape` in tree-sitter; with a second element both give grove's tree.
+Bash, where two readings differ in how rows belong to statements and a comment stands between them: tree-sitter compares the
+number of children in its list of statements while that is still a chain, one link a statement; grove's lists are balanced as
+they are built, so a comment can count at another place (`(""\n""\n#\nc3\nc1=()c3=()\ntrue\n)`).

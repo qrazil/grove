@@ -24,6 +24,22 @@ str read_or_empty(str path) {
     }
 }
 
+// the tree of `rows` rows with a pipeline of `commands` commands of one letter each, as Tree.sexp prints it
+str pipelines(int rows, int commands) {
+    int length = commands * 4 - 3;
+    str out = "(program\t0-" + str(rows * (length + 1));
+    for (int row in 0 .. rows) {
+        int start = row * (length + 1);
+        out = out + "\n  (pipeline\t" + str(start) + "-" + str(start + length);
+        for (int index in 0 .. commands) {
+            str range = str(start + index * 4) + "-" + str(start + index * 4 + 1);
+            out = out + "\n    (command\t" + range + "\n      name: (command_name\t" + range + "\n        (word\t" + range + ")))";
+        }
+        out = out + ")";
+    }
+    return out + ")";
+}
+
 // the tree of `after`, reusing `tree` (of the text before the edit), checked against a scratch parse
 GRV_tree.Tree reparse(GRV_check.Check check, str name, GRV_lexer.Lexer lexer, GRV_tree.Tree tree, str after, int start, int old_end, int new_end) {
     GRV_edit.apply(tree, start, old_end, new_end);
@@ -86,6 +102,16 @@ match (GRV_grammar.load(read_or_empty("tests/data/bash/grammar.json"))) {
         // the third command of a pipeline once took the token of a reading in which a line break is a blank
         check.ok("a line break ends a pipeline of three", GRV_glr.parse(lexer, "a | b | c\nd\n").sexp().contains("(pipeline\t0-9"));
         check.ok("also before `fi`", !GRV_glr.parse(lexer, "if x; then\n  a | b | c\nfi\n").has_errors());
+        /* the readings of one row must not multiply with those of the next: once they did, up to a limit at which the
+         * right one was dropped */
+        check.eq_str("four rows of pipelines", GRV_glr.parse(lexer, "a | b | c\n".repeat(4)).sexp(), pipelines(4, 3));
+        check.eq_str("a pipeline of nine", GRV_glr.parse(lexer, "a" + " | a".repeat(8) + "\n").sexp(), pipelines(1, 9));
+        GRV_glr.Parser parser = GRV_glr.begin(lexer, "a | b | c\n".repeat(500), Option<GRV_tree.Tree>.None);
+        parser.has_finished_after(9223372036854775807);
+        check.ok("500 rows, no error", !parser.tree.has_errors());
+        check.ok("and no more versions than in four, work in a round: " + str(parser.max_round_work), parser.max_round_work <= 24);
+        str commented = "for r in x; do\n  a=1 b=2\n  if c; then\n    d\n    # e\n  fi\ndone\n";
+        check.ok("assignments before an `if` that ends in a comment", GRV_glr.parse(lexer, commented).sexp().contains("(variable_assignments\t17-24"));
     }
 }
 check.finish();
