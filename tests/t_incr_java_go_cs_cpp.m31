@@ -12,6 +12,7 @@ import core.GRV_tree;
 import io;
 import os;
 import tests.GRV_check;
+import tests.GRV_typed;
 
 GRV_check.Check check = GRV_check.Check();
 
@@ -39,8 +40,9 @@ GRV_tree.Tree reparse(GRV_check.Check check, str name, GRV_lexer.Lexer lexer, GR
     return parser.tree;
 }
 
-// type `added` right after the first `needle` of a fixture, then take it out again
-void type_once(GRV_check.Check check, str language, str path, str needle, str added) {
+/* Type `added` right after the first `needle` of a fixture, then take it out again; and every sign at every place of
+ * `sign_text`, a text with two readings of which the wrong one is left where an ERROR comes before it. */
+void type_once(GRV_check.Check check, str language, str path, str needle, str added, str sign_text) {
     List<str> argv = os.arguments();
     if (argv.size() > 1 && !argv.contains(language)) {
         return;
@@ -59,12 +61,15 @@ void type_once(GRV_check.Check check, str language, str path, str needle, str ad
             GRV_tree.Tree tree = GRV_glr.parse(lexer, source);
             tree = reparse(check, language + " edit", lexer, tree, changed, start, start, start + added.size());
             reparse(check, language + " undo", lexer, tree, source, start, start + added.size(), start);
+            if (sign_text != "") {
+                check.eq_str(language + ": each sign typed and taken out", GRV_typed.every_sign(lexer, sign_text, 1).told(), "");
+            }
         }
     }
 }
 
-type_once(check, "java", "tests/oracle/fixtures/java/control.java", "total /= 2;", "\n        total++;");
-type_once(check, "go", "tests/oracle/fixtures/go/control.go", "total /= 2", "\n\t\ttotal++");
-type_once(check, "c_sharp", "tests/oracle/fixtures/c_sharp/strings.cs", "inner {a", " + 1");
-type_once(check, "cpp", "tests/oracle/fixtures/cpp/strings.cpp", "from t", "able");
+type_once(check, "java", "tests/oracle/fixtures/java/control.java", "total /= 2;", "\n        total++;", "");
+type_once(check, "go", "tests/oracle/fixtures/go/control.go", "total /= 2", "\n\t\ttotal++", "");
+type_once(check, "c_sharp", "tests/oracle/fixtures/c_sharp/strings.cs", "inner {a", " + 1", "class A { void F() {\n (x, y) = (y, x);\n z = 1;\n } }");
+type_once(check, "cpp", "tests/oracle/fixtures/cpp/strings.cpp", "from t", "able", "void f() { int n = sizeof(A)/sizeof(A[0]); }");
 check.finish();

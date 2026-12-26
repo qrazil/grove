@@ -12,6 +12,7 @@ import core.GRV_lr;
 import core.GRV_tree;
 import io;
 import tests.GRV_check;
+import tests.GRV_typed;
 
 GRV_check.Check check = GRV_check.Check();
 
@@ -137,6 +138,10 @@ void exercise(GRV_check.Check check, str name, str grammar_path, str source, int
             GRV_tree.Tree whole = GRV_glr.parse(lexer, source);
             check.eq_str(name + ": compaction keeps the tree", whole.compact().full(), whole.full());
             check.ok(name + ": and never grows it", whole.compact().arena_size() <= whole.arena_size());
+            if (name == "c") {
+                // a cast or a call: the reading left before an ERROR is not the one a parse from scratch takes
+                check.eq_str("c: each sign typed and taken out", GRV_typed.every_sign(lexer, "void f() { x = (a)((b)); }", 1).told(), "");
+            }
         }
     }
 }

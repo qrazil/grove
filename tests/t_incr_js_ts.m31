@@ -10,6 +10,7 @@ import core.GRV_lr;
 import core.GRV_tree;
 import io;
 import tests.GRV_check;
+import tests.GRV_typed;
 
 GRV_check.Check check = GRV_check.Check();
 
@@ -74,8 +75,13 @@ void type_into(GRV_check.Check check, str language, str path, str anchor, str ad
             if (language == "javascript") {
                 // `(s,t){` stays, but what it is part of becomes something else: a node counts only in the state it was made in
                 replay(check, "a method becomes a class field's value", lexer, "s", "", "=", "{\na:{s:{}},e(t){//\n{\"\"(){if((s)){({})}}}}}");
+                /* `[b]` is a pattern to the reading that is left when the other one, an array, does not fit a block; in an
+                 * object that array is right */
+                check.eq_str("a conditional of arrays in a method", GRV_typed.every_sign(lexer, "t = {\n  n() { g((s) ? [a] : [b]); }\n};", 1).told(), "");
             }
             if (language == "typescript") {
+                str arrow = "d=\"\"\ny()>()=>{():t<[]>=>((o))}//\nexport constt=<E>():b=>{if((\"\")){}}";
+                check.eq_str("generic arrow functions", GRV_typed.every_sign(lexer, arrow, 1).told(), "");
                 // the reading with `>>` is ahead for a while; the one with type arguments came first and stays first
                 GRV_tree.Tree call = GRV_glr.parse(lexer, "const a = f<Set<string>>(new Set());\n");
                 check.ok("type arguments that end in >>", call.sexp().contains("(call_expression\t10-35"));
