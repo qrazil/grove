@@ -48,6 +48,16 @@ void replay(GRV_check.Check check, str name, GRV_lexer.Lexer lexer, str before, 
     check.eq_str(name + ", undone", tree.full(), GRV_glr.parse(lexer, before + old + after).full());
 }
 
+// `sign` typed in the middle of many rows: how many bytes of the text no old node was reused for
+int bytes_read(GRV_lexer.Lexer lexer, str before, str sign, str after) {
+    int place = before.size();
+    GRV_tree.Tree tree = GRV_glr.parse(lexer, before + after);
+    GRV_edit.apply(tree, place, place, place + sign.size());
+    GRV_glr.Parser parser = GRV_glr.begin(lexer, before + sign + after, Option<GRV_tree.Tree>.Some(tree));
+    parser.has_finished_after(9223372036854775807);
+    return before.size() + sign.size() + after.size() - parser.reused_bytes;
+}
+
 str part = "copy() {\n    local from=\"$1\"\n    cat <<EOF\nfrom $from\nto ${2:-here}\nEOF\n    [[ $from =~ ^a+$ ]] && echo a\"$from\"b\n}\n\n";
 str source = part.repeat(4);
 int middle = part.size() * 2 + part.index_of("from $from").or(0);
@@ -66,6 +76,9 @@ match (GRV_grammar.load(read_or_empty("tests/data/bash/grammar.json"))) {
         // the scanner reads on into the next row to see whether this is a regular expression, and gives up
         replay(check, "what a scanner looked at before it gave up", lexer, "\"\" == , []\n", "", "}", "");
         reparse(check, "and taken out again", lexer, tree, source, middle, middle + added.size(), middle);
+        // in error recovery the scanner looks for no regular expression: it would run on over the rows below
+        int read = bytes_read(lexer, "f() {\n" + "    flags+=(\"--json\")\n".repeat(200) + "    ", "<", "flags+=(\"--json\")\n".repeat(200) + "}\n");
+        check.ok("`<` typed in a row is an error of that row, bytes read again: " + str(read), read < 500);
         // the third command of a pipeline once took the token of a reading in which a line break is a blank
         check.ok("a line break ends a pipeline of three", GRV_glr.parse(lexer, "a | b | c\nd\n").sexp().contains("(pipeline\t0-9"));
         check.ok("also before `fi`", !GRV_glr.parse(lexer, "if x; then\n  a | b | c\nfi\n").has_errors());
