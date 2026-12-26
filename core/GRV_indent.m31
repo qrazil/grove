@@ -1,0 +1,369 @@
+/* Indents: what an indents.scm says of the rows of a text, by the algorithm of nvim-treesitter's indent.lua
+ * (`@indent.begin/end/dedent/branch/ignore/zero/auto/align` with their properties).
+ *
+ *     GRV_indent.Indenter(tree, query, text, starts, width, tab).columns(first, last)
+ *
+ * `starts` holds where each row begins in `text`; `width` is one level in columns; `tab` is how many columns a tab
+ * takes (nvim-treesitter counts bytes: 1). The query runs once for a call, not once for a row, so an editor that
+ * indents many rows asks for them together. The rows of a call are taken as indented from the top down: a row aligned
+ * with a bracket goes by the column the bracket has after its own row was moved. A later call of the same Indenter
+ * for the rows below goes on from there. */
+
+import core.GRV_query;
+import core.GRV_tree;
+
+// what indents.scm says about a node: a set of these bits
+const int BEGIN = 1;
+const int END = 2;
+const int DEDENT = 4;
+const int BRANCH = 8;
+const int IGNORE = 16;
+const int ZERO = 32;
+const int AUTO = 64;
+const int IMMEDIATE = 128;
+const int SAME_LINE = 256;
+const Map<str, int> BITS = {"indent.begin": 1, "indent.end": 2, "indent.dedent": 4, "indent.branch": 8, "indent.ignore": 16, "indent.zero": 32, "indent.auto": 64};
+
+/// What `indent.align` makes of a line: the indent, whether that is final, and whether the node had a say at all.
+type Alignment {
+    int indent;
+    bool is_absolute;
+    bool is_done;
+}
+
+pub type Indenter {
+    pub GRV_tree.Tree tree;
+    pub GRV_query.Query query;
+    pub str text;
+    /// Where each row begins in `text`.
+    pub List<int> starts;
+    /// One level, and a tab, in columns.
+    pub int width;
+    pub int tab;
+    // row -> the column its text was given
+    Map<int, int> given = {};
+    // node -> the bits above, and the pattern that captured it as `indent.align`
+    Map<int, int> marks = {};
+    Map<int, int> aligned = {};
+    // node -> its visible children
+    Map<int, List<GRV_query.Link>> known_children = {};
+}
+
+/** The indent of each row from `first` to `last` in columns. Below 0: the row stays as it is (inside an `@indent.auto` node, or more
+ * dedents than indents, where nvim-treesitter answers so too). */
+pub List<int> Indenter.columns(int first, int last) {
+    List<int> out = [];
+    if (tree.root < 0 || first < 0 || first >= starts.size()) {
+        return out;
+    }
+    int stop = last;
+    if (stop >= starts.size()) {
+        stop = starts.size() - 1;
+    }
+    // an empty row goes by the last text above it
+    int top = first;
+    while (top > 0 && line(top).trim() == "") {
+        top = top - 1;
+    }
+    find_marks(starts[top], starts[stop] + line(stop).size() + 1);
+    for (int row in first .. stop + 1) {
+        int column = indent(row);
+        if (column >= 0) {
+            given.set(row, column);
+        }
+        out.push(column);
+    }
+    return out;
+}
+
+str Indenter.line(int row) {
+    int stop = text.size();
+    if (row + 1 < starts.size()) {
+        stop = starts[row + 1] - 1;
+    }
+    return text.substr(starts[row], stop);
+}
+
+int Indenter.row_of(int position) {
+    int low = 0;
+    int high = starts.size() - 1;
+    while (low < high) {
+        int middle = (low + high + 1) / 2;
+        if (starts[middle] <= position) {
+            low = middle;
+        } else {
+            high = middle - 1;
+        }
+    }
+    return low;
+}
+
+// the bytes of leading blanks of `row`
+int Indenter.blanks(int row) {
+    str here = line(row);
+    int count = 0;
+    while (count < here.size() && (here.byte_at(count) == 32 || here.byte_at(count) == 9)) {
+        count = count + 1;
+    }
+    return count;
+}
+
+// the column of byte `stop` of the text, which is in `row`
+int Indenter.column_of(int row, int stop) {
+    int column = 0;
+    for (int index in starts[row] .. stop) {
+        if (text.byte_at(index) == 9) {
+            column = column - column % tab + tab;
+        } else {
+            column = column + 1;
+        }
+    }
+    return column;
+}
+
+// how far the text of `row` moved
+int Indenter.shift(int row) {
+    if (!given.contains(row)) {
+        return 0;
+    }
+    return given.get(row).or(0) - column_of(row, starts[row] + blanks(row));
+}
+
+// the innermost node spanning the byte `column` of `row` (tree-sitter's descendant_for_range)
+GRV_query.Link Indenter.node_at(int row, int column) {
+    int from = starts[row] + column;
+    if (from > text.size()) {
+        from = text.size();
+    }
+    List<GRV_query.Link> chain = GRV_query.links_at(tree, from, from + 1);
+    if (chain.size() == 0) {
+        chain = GRV_query.links_at(tree, 0, 0);
+        return chain[0];
+    }
+    return chain[chain.size() - 1];
+}
+
+List<GRV_query.Link> Indenter.children(GRV_query.Link node) {
+    match (known_children.get(node.node)) {
+        case Some(List<GRV_query.Link> known): {
+            return known;
+        }
+        case None: {
+            List<GRV_query.Link> found = GRV_query.children_of(tree, node);
+            known_children.set(node.node, found);
+            return found;
+        }
+    }
+}
+
+void Indenter.find_marks(int from, int stop) {
+    marks = {};
+    aligned = {};
+    for (GRV_query.Found one in GRV_query.run(query, tree, text, from, stop)) {
+        if (one.node < 0) {
+            continue;
+        }
+        if (one.name == "indent.align") {
+            aligned.set(one.node, one.pattern);
+            continue;
+        }
+        int bits = BITS.get(one.name).or(0);
+        if (bits == BEGIN) {
+            Map<str, str> props = query.properties[one.pattern];
+            if (props.contains("indent.immediate")) {
+                bits = bits | IMMEDIATE;
+            }
+            if (props.contains("indent.start_at_same_line")) {
+                bits = bits | SAME_LINE;
+            }
+        }
+        if (bits != 0) {
+            marks.set(one.node, marks.get(one.node).or(0) | bits);
+        }
+    }
+}
+
+// the node an empty `row` goes by, at the end of the text above; None when there is none
+Option<GRV_query.Link> Indenter.node_above(int row) {
+    int previous = row;
+    while (previous >= 0 && line(previous).trim() == "") {
+        previous = previous - 1;
+    }
+    if (previous < 0) {
+        return Option<GRV_query.Link>.None;
+    }
+    int lead = blanks(previous);
+    GRV_query.Link node = node_at(previous, lead + line(previous).trim().size() - 1);
+    if (node.name.contains("comment")) {
+        GRV_query.Link first = node_at(previous, lead);
+        int node_column = node.start - starts[previous];
+        if (first.node != node.node) {
+            str cut = line(previous).substr(0, node_column).trim();
+            node = node_at(previous, lead + cut.size() - 1);
+        }
+    }
+    if ((marks.get(node.node).or(0) & END) != 0) {
+        node = node_at(row, blanks(row));
+    }
+    return Option<GRV_query.Link>.Some(node);
+}
+
+int Indenter.indent(int row) {
+    GRV_query.Link node = node_at(row, blanks(row));
+    if (line(row).trim() == "") {
+        match (node_above(row)) {
+            case None: {
+                return 0;
+            }
+            case Some(GRV_query.Link above): {
+                node = above;
+            }
+        }
+    }
+    // the chain from the node outwards; its parent is the one before it
+    List<GRV_query.Link> chain = GRV_query.links_at(tree, node.start, node.stop);
+    int top = chain.size() - 1;
+    while (top >= 0 && chain[top].node != node.node) {
+        top = top - 1;
+    }
+    if (top < 0) {
+        return 0;
+    }
+    if ((marks.get(node.node).or(0) & ZERO) != 0) {
+        return 0;
+    }
+    int indent = 0;
+    Map<int, bool> is_processed_by_row = {};
+    int level = top;
+    while (level >= 0) {
+        GRV_query.Link current = chain[level];
+        int mark = marks.get(current.node).or(0);
+        int start_row = row_of(current.start);
+        int stop_row = row_of(current.stop);
+        bool is_begin = (mark & BEGIN) != 0;
+        if (!is_begin && !aligned.contains(current.node) && (mark & AUTO) != 0 && start_row < row && row <= stop_row) {
+            return -1;
+        }
+        if (!is_begin && (mark & IGNORE) != 0 && start_row < row && row <= stop_row) {
+            return 0;
+        }
+        bool is_processed = false;
+        bool was_row_done = is_processed_by_row.get(start_row).or(false);
+        if (!was_row_done && (((mark & BRANCH) != 0 && start_row == row) || ((mark & DEDENT) != 0 && start_row != row))) {
+            indent = indent - width;
+            is_processed = true;
+        }
+        bool is_in_error = false;
+        if (!was_row_done && level > 0) {
+            is_in_error = chain[level - 1].has_error;
+        } else if (!was_row_done && current.name == "ERROR") {
+            // a text that ends inside something is one ERROR here, for tree-sitter an ERROR under the root
+            is_in_error = true;
+        }
+        if (!was_row_done && is_begin && (start_row != stop_row || is_in_error || (mark & IMMEDIATE) != 0) && (start_row != row || (mark & SAME_LINE) != 0)) {
+            indent = indent + width;
+            is_processed = true;
+        }
+        int align_pattern = aligned.get(current.node).or(-1);
+        if (is_in_error && align_pattern < 0 && aligned.size() > 0) {
+            // an unclosed bracket is marked itself: `(ERROR "(" @indent.align . (_))`
+            for (GRV_query.Link child in children(current)) {
+                // (such a root holds everything: brackets after this line, and whole nodes that are closed)
+                if (aligned.contains(child.node) && (level > 0 || (!child.is_named && row_of(child.start) < row))) {
+                    align_pattern = aligned.get(child.node).or(-1);
+                    break;
+                }
+            }
+        }
+        if (!was_row_done && align_pattern >= 0 && (start_row != stop_row || is_in_error) && start_row != row) {
+            Alignment alignment = align(current, query.properties[align_pattern], row, indent);
+            if (alignment.is_absolute) {
+                return alignment.indent;
+            }
+            indent = alignment.indent;
+            is_processed = is_processed || alignment.is_done;
+        }
+        if (is_processed) {
+            is_processed_by_row.set(start_row, true);
+        }
+        level = level - 1;
+    }
+    return indent;
+}
+
+/// The first child of `node` that is the token `delimiter`, if any.
+Option<GRV_query.Link> Indenter.find_delimiter(GRV_query.Link node, str delimiter) {
+    for (GRV_query.Link child in children(node)) {
+        if (child.name == delimiter) {
+            return Option<GRV_query.Link>.Some(child);
+        }
+    }
+    return Option<GRV_query.Link>.None;
+}
+
+/// Does nothing but blanks and more of the same delimiter follow it on its line.
+bool Indenter.is_last_in_line(GRV_query.Link delimiter) {
+    int row = row_of(delimiter.start);
+    str rest = line(row).substr(delimiter.stop - starts[row], line(row).size());
+    return rest.split(delimiter.name).join("").trim() == "";
+}
+
+/* The indent of `row` inside or after `node`, which is captured as `indent.align` with the properties `props`:
+ * under the first character after the opening delimiter, or one level more when that ends its line. */
+Alignment Indenter.align(GRV_query.Link node, Map<str, str> props, int row, int indent) {
+    GRV_query.Link open = node;
+    bool is_open_last = false;
+    if (props.contains("indent.open_delimiter")) {
+        match (find_delimiter(node, props.get("indent.open_delimiter").or(""))) {
+            case None: {
+                return Alignment(indent, false, false);
+            }
+            case Some(GRV_query.Link delimiter): {
+                open = delimiter;
+                is_open_last = is_last_in_line(delimiter);
+            }
+        }
+    }
+    int open_row = row_of(open.start);
+    int close_row = row_of(node.start);
+    bool is_close_last = false;
+    if (props.contains("indent.close_delimiter")) {
+        close_row = -1;
+        match (find_delimiter(node, props.get("indent.close_delimiter").or(""))) {
+            case None: {
+            }
+            case Some(GRV_query.Link delimiter): {
+                close_row = row_of(delimiter.start);
+                is_close_last = is_last_in_line(delimiter);
+            }
+        }
+    }
+    // a line after the closing delimiter is not inside the node any more
+    bool is_past = is_close_last && close_row >= 0 && close_row < row;
+    int out = indent;
+    bool is_absolute = false;
+    if (is_open_last) {
+        if (is_past) {
+            out = positive(out);
+        } else {
+            out = out + width;
+        }
+    } else if (is_past && open_row != close_row) {
+        out = positive(out - width);
+    } else {
+        out = column_of(open_row, open.start) + shift(open_row) + props.get("indent.increment").or("1").parse_int().or(1);
+        is_absolute = true;
+    }
+    // the last line of parameters would stand under the body that follows
+    if (close_row == row && close_row != open_row && props.contains("indent.avoid_last_matching_next") && out <= column_of(open_row, starts[open_row] + blanks(open_row)) + shift(open_row) + width) {
+        out = out + width;
+    }
+    return Alignment(out, is_absolute, true);
+}
+
+int positive(int value) {
+    if (value < 0) {
+        return 0;
+    }
+    return value;
+}

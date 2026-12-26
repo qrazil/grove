@@ -1788,3 +1788,8 @@ each. `injections(document)`: `@injection.content` ranges with the language from
 nvim-treesitter's `get_indent` on the fixtures and on tests/oracle/fixtures_indent.tsv (aligned and hanging
 brackets in python and C): all agree but 9 of 2066 lines, which are markdown's. A text that ends inside a bracket has an
 ERROR as its root here; `indent` treats it as tree-sitter's ERROR under the root.
+
+The algorithm is a module of its own, `GRV_indent`, for an editor that keeps its trees itself: `Indenter(tree, query, text, starts,
+width, tab).columns(first, last)` runs the query once for the whole range (`=` over a file), counts a tab as `tab` columns, and lets
+a row aligned with a bracket follow the bracket when an earlier row of the range moved. A result below 0 leaves the row as it is.
+`Backend.indent` is this with one row and a tab of 1, which is how nvim-treesitter counts.

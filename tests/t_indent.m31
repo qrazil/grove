@@ -1,0 +1,77 @@
+/* GRV_indent: the indents of many rows from one run of the query are those of one row at a time, and a row that is
+ * aligned with a bracket follows it when the row of the bracket moves. */
+
+import core.GRV_glr;
+import core.GRV_grammar;
+import core.GRV_indent;
+import core.GRV_lang;
+import core.GRV_lexer;
+import core.GRV_lr;
+import core.GRV_query;
+import core.GRV_tree;
+import io;
+import tests.GRV_check;
+
+GRV_check.Check check = GRV_check.Check();
+
+str read_or_empty(str path) {
+    match (io.read(path)) {
+        case Ok(str text): {
+            return text;
+        }
+        case Err(io.Error failure): {
+            return "";
+        }
+    }
+}
+
+GRV_indent.Indenter indenter(GRV_lexer.Lexer lexer, GRV_query.Query query, str text, int tab) {
+    List<int> starts = [0];
+    for (int index in 0 .. text.size()) {
+        if (text.byte_at(index) == 10) {
+            starts.push(index + 1);
+        }
+    }
+    return GRV_indent.Indenter(GRV_glr.parse(lexer, text), query, text, starts, 4, tab);
+}
+
+str shown(List<int> columns) {
+    List<str> parts = [];
+    for (int column in columns) {
+        parts.push(str(column));
+    }
+    return parts.join(" ");
+}
+
+match (GRV_grammar.load(read_or_empty("tests/data/c/grammar.json"))) {
+    case Err(str reason): {
+        check.ok("c: " + reason, false);
+    }
+    case Ok(GRV_grammar.Grammar grammar): {
+        GRV_lexer.Lexer lexer = GRV_lexer.make(GRV_lr.build(GRV_lang.build(grammar)));
+        GRV_query.Query query = GRV_query.parse(read_or_empty("tests/data/queries/indents/c.scm"));
+        // the indents of this text are the ones it has
+        str good = "/*\n * A comment.\n */\nint f(int a,\n      int b)\n{\n    if (a) {\n        g(a,\n          b);\n    }\n\n    return h(\n        a);\n}\n";
+        GRV_indent.Indenter once = indenter(lexer, query, good, 1);
+        List<int> together = once.columns(0, 13);
+        List<int> single = [];
+        for (int row in 0 .. 14) {
+            single.push(indenter(lexer, query, good, 1).columns(row, row)[0]);
+        }
+        check.eq_str("many rows at once", shown(together), "0 -1 -1 0 6 0 4 8 10 4 4 4 8 0");
+        check.eq_str("and one at a time", shown(single), shown(together));
+        // all blanks before the text gone: the second line of the call goes by where its bracket will be
+        List<str> bare = [];
+        for (str line in good.split("\n")) {
+            bare.push(line.trim());
+        }
+        check.eq_str("aligned with a bracket that moves", shown(indenter(lexer, query, bare.join("\n"), 1).columns(0, 13)), shown(together));
+        GRV_indent.Indenter parts = indenter(lexer, query, bare.join("\n"), 1);
+        check.eq_str("in two calls", shown(parts.columns(0, 7)) + " " + shown(parts.columns(8, 13)), shown(together));
+        str tabbed = "int f()\n{\n\tg(a,\n\tb);\n}\n";
+        check.eq_int("a tab is eight columns", indenter(lexer, query, tabbed, 8).columns(3, 3)[0], 10);
+        check.eq_int("or one, as in nvim-treesitter", indenter(lexer, query, tabbed, 1).columns(3, 3)[0], 3);
+        check.eq_int("no rows after the end", indenter(lexer, query, tabbed, 8).columns(9, 12).size(), 0);
+    }
+}
+check.finish();

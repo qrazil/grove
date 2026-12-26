@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- `GRV_indent.Indenter`: the indent algorithm of `GRV_med` as a public module, for a range of rows with one run of the query, with
+  tabs in columns and with alignment that follows rows moved by the same call. `Backend.indent` uses it.
+
 ## 0.8.0 (the tick budget, objects, folds, indent, injections)
 
 - The 8 ms tick overrun found: list doubling in `realloc` at 65 536 / 131 072 / 262 144 nodes (glibc copies
