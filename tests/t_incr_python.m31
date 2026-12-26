@@ -131,4 +131,17 @@ str python_source(int count) {
 }
 
 exercise(check, "python", "tests/data/python/grammar.json", python_source(20), 31, ["", " ", "\n", "1", "x", "\"", "'''", "(", ")", ":", "    ", "\n    ", "f\"{", "}", "#"], ["", "1", "22", "0", "x1"]);
+match (lexer_of("tests/data/python/grammar.json")) {
+    case None: {
+        check.ok("load the python grammar", false);
+    }
+    case Some(GRV_lexer.Lexer lexer): {
+        // `type` is a statement's keyword or a name; the reading as a statement does not know `+=`, the other does
+        List<str> sources = ["type(x).c += 1\n", "match(x).c += 1\n", "print(x).c += 1\n"];
+        for (str source in sources) {
+            GRV_tree.Tree tree = GRV_glr.parse(lexer, source);
+            check.ok("an augmented assignment: " + source.trim(), !tree.has_errors() && tree.sexp().contains("(augmented_assignment"));
+        }
+    }
+}
 check.finish();
