@@ -54,8 +54,6 @@ pub type Lang {
     pub int external_base = 0;
     /// per external token: the ordinary terminal it stands for (a STRING or PATTERN external such as `)`), or -1
     pub List<int> external_terminal = [];
-    /// the terminals whose being valid changes what the lexer or an external scanner reads
-    pub List<int> scan_terms = [];
     pub List<int> extra_nts = [];
     /// per list of the grammar's `precedences`: the position of a named precedence (its id, negative) or a rule (its symbol)
     pub List<Map<int, int>> prec_lists = [];
@@ -212,19 +210,6 @@ void Lang.note_anonymous(int node) {
     } else if (type_kind >= GRV_grammar.REPEAT) {
         note_anonymous(grammar.first[node]);
     }
-}
-
-// does the lexer, where both are valid, take the terminal `term` for the start of another string
-bool Lang.is_thief(int term) {
-    if (!has_flag(term, F_STRING) || has_flag(term, F_IMMEDIATE)) {
-        return false;
-    }
-    for (int other in 1 .. external_base) {
-        if (has_flag(other, F_STRING) && symbol_prec[term] > symbol_prec[other] && symbol_name[other].starts_with(symbol_name[term])) {
-            return true;
-        }
-    }
-    return false;
 }
 
 // the STRING node inside a TOKEN or IMMEDIATE_TOKEN (through PREC wrappers) whose content is just that string, or -1
@@ -595,21 +580,6 @@ pub Lang build(GRV_grammar.Grammar grammar) {
             stands_for = lang.rule_symbol[grammar.rule_index.get(grammar.externals[i]).or(0)];
         }
         lang.external_terminal.push(stands_for);
-    }
-    /* the terminals whose validity the external scanner is told about: states that differ in them must
-     * stay apart, or the scanner is called with the union of what two contexts accept (Python's NEWLINE
-     * inside brackets) */
-    for (int i in 0 .. grammar.externals.size()) {
-        lang.scan_terms.push(lang.external_base + i);
-        if (lang.external_terminal[i] >= 0) {
-            lang.scan_terms.push(lang.external_terminal[i]);
-        }
-    }
-    // likewise a token that the lexer prefers to a string it begins (C++'s `>` that closes template arguments and `>=`)
-    for (int term in 1 .. lang.external_base) {
-        if (lang.is_thief(term)) {
-            lang.scan_terms.push(term);
-        }
     }
     // non-terminals: one per rule that is not a token rule
     for (int rule in 0 .. rules) {

@@ -1,0 +1,559 @@
+/* The terminals of a language as one NFA, and which of them get in each other's way.
+ *
+ * `Tokens` is what the lexer runs on. `find_conflicts` answers, before there is a table, the question of
+ * tree-sitter's token_conflicts.rs: would a terminal that becomes valid in a state change what the lexer reads
+ * there for the terminals already valid? The table builder must not join states where it would: markdown's heading
+ * text has an `&` but no entity, and with `&amp;` valid as well the heading ended before it.
+ *
+ * A terminal `added` conflicts with a valid `present` when, both starting at the same place (after the same white
+ * space, if they take any),
+ *
+ *   - they match the same text and `added` is preferred; or
+ *   - `present` is complete and `added` goes on with a character that can also follow `present` in the grammar; or
+ *   - `added` matches white space that `present` would skip.
+ *
+ * Between the grammar's `word` and a keyword it is no conflict (`identify_keywords` there; the last condition of
+ * that function, which asks the finished table, is left out). */
+
+import core.GRV_lang;
+import core.GRV_regex;
+
+const int WORD_BITS = 62;
+
+pub type Tokens {
+    pub GRV_lang.Lang lang;
+    pub GRV_regex.Nfa nfa = GRV_regex.Nfa();
+    /// per terminal: its start in the NFA, or -1 (the end of input, an external token)
+    pub List<int> start = [];
+    /// per NFA state: the terminal it belongs to, and 1 if that is a skipped extra
+    pub List<int> owner = [];
+    pub List<int> is_skip = [];
+    List<int> mark = [];
+    int epoch = 0;
+}
+
+/// The NFA states reachable from `seeds` by epsilon moves: those that consume, accept or restart, sorted.
+pub List<int> Tokens.closure(List<int> seeds) {
+    epoch = epoch + 1;
+    List<int> stack = [];
+    List<int> out = [];
+    for (int seed in seeds) {
+        stack.push(seed);
+    }
+    while (stack.size() > 0) {
+        int current = stack.pop();
+        if (current < 0 || mark[current] == epoch) {
+            continue;
+        }
+        mark[current] = epoch;
+        int type_kind = nfa.kind[current];
+        if (type_kind == GRV_regex.N_SPLIT) {
+            stack.push(nfa.out1[current]);
+            stack.push(nfa.out2[current]);
+        } else if (type_kind == GRV_regex.N_EPSILON) {
+            stack.push(nfa.out1[current]);
+        } else {
+            out.push(current);
+        }
+    }
+    out.sort();
+    return out;
+}
+
+// what kind of token wins at equal precedence, as in tree-sitter: strings, then those that take no padding
+int Tokens.implicit_precedence(int term) {
+    int value = 0;
+    if (lang.has_flag(term, GRV_lang.F_STRING)) {
+        value = 2;
+    }
+    if (lang.has_flag(term, GRV_lang.F_IMMEDIATE)) {
+        value = value + 1;
+    }
+    return value;
+}
+
+/// Is terminal `left` a better match than `right` when both accept the same text.
+pub bool Tokens.is_better(int left, int right) {
+    if (right < 0) {
+        return true;
+    }
+    if (lang.symbol_prec[left] != lang.symbol_prec[right]) {
+        return lang.symbol_prec[left] > lang.symbol_prec[right];
+    }
+    if (implicit_precedence(left) != implicit_precedence(right)) {
+        return implicit_precedence(left) > implicit_precedence(right);
+    }
+    return left < right;
+}
+
+/// The NFA of every lexical terminal of `lang`.
+pub Tokens make(GRV_lang.Lang lang) {
+    Tokens tokens = Tokens(lang);
+    int restart = tokens.nfa.state(GRV_regex.N_RESTART, 0, -1, -1);
+    tokens.owner.push(-1);
+    tokens.is_skip.push(0);
+    for (int term in 0 .. lang.term_count) {
+        if (lang.symbol_root[term] < 0) {
+            tokens.start.push(-1);
+            continue;
+        }
+        int skip = 0;
+        int done = restart;
+        if (lang.has_flag(term, GRV_lang.F_SKIP)) {
+            skip = 1;
+        } else {
+            done = tokens.nfa.state(GRV_regex.N_ACCEPT, term, -1, -1);
+        }
+        tokens.start.push(tokens.nfa.compile_rule(lang.grammar, lang.symbol_root[term], done));
+        while (tokens.owner.size() < tokens.nfa.kind.size()) {
+            tokens.owner.push(term);
+            tokens.is_skip.push(skip);
+        }
+    }
+    for (int state in 0 .. tokens.nfa.kind.size()) {
+        tokens.mark.push(0);
+    }
+    return tokens;
+}
+
+// ---------------------------------------------------------------- conflicts
+
+/// Which terminals change what is read when they join others: a row of bits per terminal.
+pub type Conflicts {
+    pub int width;
+    List<int> rows = [];
+}
+
+void Conflicts.note(int added, int present) {
+    int cell = added * width + present / WORD_BITS;
+    rows[cell] = rows[cell] | (1 << (present % WORD_BITS));
+}
+
+/// Does `added` conflict with one of the terminals in the bit set `valid`.
+pub bool Conflicts.is_disturbing(int added, List<int> valid) {
+    for (int index in 0 .. width) {
+        if (rows[added * width + index] & valid[index] != 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void Conflicts.forgive(int added, int present) {
+    int cell = added * width + present / WORD_BITS;
+    int bit = 1 << (present % WORD_BITS);
+    if (rows[cell] & bit != 0) {
+        rows[cell] = rows[cell] - bit;
+    }
+}
+
+void Conflicts.note_all(int added) {
+    for (int index in 0 .. width) {
+        rows[added * width + index] = (1 << WORD_BITS) - 1;
+    }
+}
+
+// what a pair of terminals does to each other; index 0 is the first, 1 the second
+type Overlap {
+    List<bool> is_conflict = [false, false];
+    List<bool> is_same_text = [false, false];
+    List<bool> is_other_text = [false, false];
+}
+
+type Finder {
+    Tokens tokens;
+    int width;
+    // per non-terminal: the terminals it can begin and end with (`width` words each)
+    List<int> first = [];
+    List<int> last = [];
+    // per terminal: the terminals that can follow it, and the class of the characters those start with (-1: not asked yet)
+    List<int> following = [];
+    List<int> following_class = [];
+    // the classes a terminal's own text can start with, and those of the white space
+    List<List<int>> openings = [];
+    List<int> blanks = [];
+    List<int> skip_starts = [];
+}
+
+void Finder.include(List<int> into, int place, List<int> from, int source) {
+    for (int index in 0 .. width) {
+        into[place + index] = into[place + index] | from[source + index];
+    }
+}
+
+// adds what `symbol` begins (or ends) with to `into`
+void Finder.include_edge(List<int> into, int place, int symbol, List<int> edge) {
+    int terms = tokens.lang.term_count;
+    if (symbol < terms) {
+        into[place + symbol / WORD_BITS] = into[place + symbol / WORD_BITS] | (1 << (symbol % WORD_BITS));
+    } else {
+        include(into, place, edge, (symbol - terms) * width);
+    }
+}
+
+// the first (or last) terminals of every non-terminal, by the first (or last) step of its productions
+void Finder.find_edges(List<int> edge, bool is_last) {
+    GRV_lang.Lang lang = tokens.lang;
+    for (int index in 0 .. (lang.symbol_name.size() - lang.term_count) * width) {
+        edge.push(0);
+    }
+    bool did_change = true;
+    while (did_change) {
+        did_change = false;
+        for (int prod in 0 .. lang.prod_lhs.size()) {
+            if (lang.prod_length[prod] == 0) {
+                continue;
+            }
+            int step = lang.prod_start[prod];
+            if (is_last) {
+                step = step + lang.prod_length[prod] - 1;
+            }
+            int place = (lang.prod_lhs[prod] - lang.term_count) * width;
+            List<int> before = edge.slice(place, place + width);
+            include_edge(edge, place, lang.step_symbol[step], edge);
+            for (int index in 0 .. width) {
+                did_change = did_change || edge[place + index] != before[index];
+            }
+        }
+    }
+}
+
+void Finder.find_following() {
+    GRV_lang.Lang lang = tokens.lang;
+    find_edges(first, false);
+    find_edges(last, true);
+    List<int> extras = [];
+    for (int index in 0 .. width) {
+        extras.push(0);
+    }
+    for (int term in 0 .. lang.term_count) {
+        if (lang.has_flag(term, GRV_lang.F_EXTRA)) {
+            include_edge(extras, 0, term, first);
+        }
+    }
+    for (int term in 0 .. lang.term_count) {
+        for (int index in 0 .. width) {
+            following.push(extras[index]);
+        }
+    }
+    List<int> ending = [];
+    for (int index in 0 .. width) {
+        ending.push(0);
+    }
+    for (int prod in 0 .. lang.prod_lhs.size()) {
+        for (int step in lang.prod_start[prod] + 1 .. lang.prod_start[prod] + lang.prod_length[prod]) {
+            for (int index in 0 .. width) {
+                ending[index] = 0;
+            }
+            include_edge(ending, 0, lang.step_symbol[step - 1], last);
+            for (int term in 0 .. lang.external_base) {
+                if (ending[term / WORD_BITS] & (1 << (term % WORD_BITS)) != 0) {
+                    include_edge(following, term * width, lang.step_symbol[step], first);
+                }
+            }
+        }
+    }
+}
+
+// one class with every character of `classes`
+int Finder.united(List<int> classes) {
+    GRV_regex.Classes all = tokens.nfa.classes;
+    List<int> lows = [];
+    List<int> highs = [];
+    for (int id in classes) {
+        for (int range in all.start[id] .. all.start[id] + all.count[id]) {
+            lows.push(all.low[range]);
+            highs.push(all.high[range]);
+        }
+    }
+    return all.add(lows, highs, false);
+}
+
+// can a character of `low` .. `high` come right after the terminal `term` (white space included)
+bool Finder.can_follow(int term, int low, int high) {
+    GRV_lang.Lang lang = tokens.lang;
+    if (following_class[term] < 0) {
+        List<int> classes = [];
+        bool is_padded = false;
+        for (int next in 1 .. lang.external_base) {
+            bool is_next = lang.has_flag(term, GRV_lang.F_EXTRA) || following[term * width + next / WORD_BITS] & (1 << (next % WORD_BITS)) != 0;
+            if (is_next && tokens.start[next] >= 0) {
+                classes.push(openings[next][0]);
+                is_padded = is_padded || !lang.has_flag(next, GRV_lang.F_IMMEDIATE);
+            }
+        }
+        if (is_padded) {
+            for (int blank in blanks) {
+                classes.push(blank);
+            }
+        }
+        following_class[term] = united(classes);
+    }
+    return is_touching(following_class[term], low, high);
+}
+
+// does the class `id` have a character of `low` .. `high`
+bool Finder.is_touching(int id, int low, int high) {
+    GRV_regex.Classes all = tokens.nfa.classes;
+    int lower = 0;
+    int upper = all.count[id];
+    while (lower < upper) {
+        int middle = (lower + upper) / 2;
+        if (all.high[all.start[id] + middle] < low) {
+            lower = middle + 1;
+        } else {
+            upper = middle;
+        }
+    }
+    return lower < all.count[id] && all.low[all.start[id] + lower] <= high;
+}
+
+bool Finder.is_meeting(int left, int right) {
+    GRV_regex.Classes all = tokens.nfa.classes;
+    for (int range in all.start[left] .. all.start[left] + all.count[left]) {
+        if (is_touching(right, all.low[range], all.high[range])) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// the consuming and accepting NFA states behind `states`, the white space of `pair` followed by their starts
+List<int> Finder.expanded(List<int> states, List<int> pair) {
+    List<int> seeds = [];
+    for (int state in states) {
+        if (tokens.nfa.kind[state] != GRV_regex.N_RESTART) {
+            seeds.push(state);
+        } else {
+            for (int term in pair) {
+                if (!tokens.lang.has_flag(term, GRV_lang.F_IMMEDIATE)) {
+                    seeds.push(tokens.start[term]);
+                }
+            }
+            for (int start in skip_starts) {
+                seeds.push(start);
+            }
+        }
+    }
+    return tokens.closure(seeds);
+}
+
+// can the terminal `term` still match from `states`: with a state of its own, or behind white space
+bool Finder.is_alive(int term, List<int> states) {
+    for (int state in states) {
+        if (tokens.owner[state] == term || (tokens.is_skip[state] == 1 && !tokens.lang.has_flag(term, GRV_lang.F_IMMEDIATE))) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/* Follows two terminals through every text that both may still match: tree-sitter's compute_conflict_status. */
+Overlap Finder.compare(int left, int right) {
+    GRV_regex.Nfa nfa = tokens.nfa;
+    GRV_lang.Lang lang = tokens.lang;
+    List<int> pair = [left, right];
+    Overlap found = Overlap();
+    List<int> seeds = [tokens.start[left], tokens.start[right]];
+    if (!lang.has_flag(left, GRV_lang.F_IMMEDIATE) || !lang.has_flag(right, GRV_lang.F_IMMEDIATE)) {
+        for (int start in skip_starts) {
+            seeds.push(start);
+        }
+    }
+    List<List<int>> queue = [tokens.closure(seeds)];
+    Map<str, bool> seen = {};
+    while (queue.size() > 0) {
+        List<int> states = queue.pop();
+        bool is_left_alive = is_alive(left, states);
+        if (!is_left_alive || !is_alive(right, states)) {
+            int alone = 1;
+            if (is_left_alive) {
+                alone = 0;
+            }
+            found.is_other_text[alone] = true;
+            continue;
+        }
+        bool is_blank_next = false;
+        int complete = -1;
+        List<int> cuts = [];
+        for (int state in states) {
+            if (nfa.kind[state] == GRV_regex.N_CLASS) {
+                is_blank_next = is_blank_next || tokens.is_skip[state] == 1;
+                int id = nfa.arg[state];
+                for (int range in nfa.classes.start[id] .. nfa.classes.start[id] + nfa.classes.count[id]) {
+                    cuts.push(nfa.classes.low[range]);
+                    cuts.push(nfa.classes.high[range] + 1);
+                }
+            }
+        }
+        for (int state in states) {
+            if (nfa.kind[state] != GRV_regex.N_ACCEPT) {
+                continue;
+            }
+            int side = pair.index_of(nfa.arg[state]).or(0);
+            found.is_conflict[side] = found.is_conflict[side] || is_blank_next;
+            if (complete < 0) {
+                complete = side;
+            } else if (side != complete) {
+                if (tokens.is_better(pair[side], pair[complete])) {
+                    complete = side;
+                }
+                found.is_conflict[complete] = true;
+                found.is_same_text[complete] = true;
+            }
+        }
+        cuts.sort();
+        for (int cut in 0 .. cuts.size()) {
+            if (cut + 1 == cuts.size() || cuts[cut + 1] == cuts[cut]) {
+                continue;
+            }
+            int low = cuts[cut];
+            List<int> targets = [];
+            bool is_blank = true;
+            int prec = 0;
+            for (int state in states) {
+                if (nfa.kind[state] != GRV_regex.N_CLASS || !nfa.classes.is_member(nfa.arg[state], low)) {
+                    continue;
+                }
+                targets.push(nfa.out1[state]);
+                if (tokens.is_skip[state] == 0) {
+                    int own = lang.symbol_prec[tokens.owner[state]];
+                    if (is_blank || own > prec) {
+                        prec = own;
+                    }
+                    is_blank = false;
+                }
+            }
+            if (targets.size() == 0) {
+                continue;
+            }
+            List<int> next = expanded(tokens.closure(targets), pair);
+            if (complete >= 0 && !is_alive(pair[complete], next)) {
+                int complete_prec = lang.symbol_prec[pair[complete]];
+                bool is_taken = prec > complete_prec || (prec == complete_prec && !is_blank && !is_blank_next);
+                if (is_taken && can_follow(pair[complete], low, cuts[cut + 1] - 1)) {
+                    found.is_conflict[1 - complete] = true;
+                }
+            }
+            str key = "";
+            for (int state in next) {
+                key = key + str(state) + ",";
+            }
+            if (!seen.contains(key)) {
+                seen.set(key, true);
+                queue.push(next);
+            }
+        }
+    }
+    return found;
+}
+
+// a keyword starts with letters or `_` only
+bool Finder.is_wordlike(int term) {
+    GRV_regex.Classes all = tokens.nfa.classes;
+    int id = openings[term][0];
+    for (int range in all.start[id] .. all.start[id] + all.count[id]) {
+        int low = all.low[range];
+        int high = all.high[range];
+        bool is_letter = low >= 128 || (low >= 65 && high <= 90) || (low >= 97 && high <= 122) || (low == 95 && high == 95);
+        if (!is_letter) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/// The conflicts between the terminals of `tokens`; an external token, or one a scanner also finds, disturbs every state.
+pub Conflicts find_conflicts(Tokens tokens) {
+    GRV_lang.Lang lang = tokens.lang;
+    int terms = lang.term_count;
+    Conflicts conflicts = Conflicts((terms + WORD_BITS - 1) / WORD_BITS);
+    for (int cell in 0 .. terms * conflicts.width) {
+        conflicts.rows.push(0);
+    }
+    Finder finder = Finder(tokens, conflicts.width);
+    finder.find_following();
+    List<int> lexical = [];
+    for (int term in 0 .. terms) {
+        finder.following_class.push(-1);
+        finder.openings.push([]);
+        if (tokens.start[term] < 0) {
+            continue;
+        }
+        List<int> classes = [];
+        for (int state in tokens.closure([tokens.start[term]])) {
+            if (tokens.nfa.kind[state] == GRV_regex.N_CLASS) {
+                classes.push(tokens.nfa.arg[state]);
+            }
+        }
+        if (lang.has_flag(term, GRV_lang.F_SKIP)) {
+            finder.skip_starts.push(tokens.start[term]);
+            for (int id in classes) {
+                finder.blanks.push(id);
+            }
+        } else {
+            lexical.push(term);
+        }
+        finder.openings[term] = [finder.united(classes)];
+    }
+    int blank = finder.united(finder.blanks);
+    int word = -1;
+    if (lang.grammar.rule_index.contains(lang.grammar.word)) {
+        word = lang.rule_symbol[lang.grammar.rule_index.get(lang.grammar.word).or(0)];
+    }
+    List<int> keywords = [];
+    List<int> same_text = [];
+    for (int right_at in 0 .. lexical.size()) {
+        for (int left_at in 0 .. right_at) {
+            int left = lexical[left_at];
+            int right = lexical[right_at];
+            bool is_near = finder.is_meeting(finder.openings[left][0], finder.openings[right][0]);
+            is_near = is_near || (!lang.has_flag(left, GRV_lang.F_IMMEDIATE) && finder.is_meeting(finder.openings[right][0], blank));
+            is_near = is_near || (!lang.has_flag(right, GRV_lang.F_IMMEDIATE) && finder.is_meeting(finder.openings[left][0], blank));
+            if (!is_near) {
+                continue;
+            }
+            Overlap overlap = finder.compare(left, right);
+            if (overlap.is_conflict[0]) {
+                conflicts.note(left, right);
+            }
+            if (overlap.is_conflict[1]) {
+                conflicts.note(right, left);
+            }
+            if (left == word || right == word) {
+                int other = left + right - word;
+                int side = 0;
+                if (other == right) {
+                    side = 1;
+                }
+                if (overlap.is_same_text[side] && !overlap.is_other_text[side] && finder.is_wordlike(other)) {
+                    keywords.push(other);
+                }
+            } else if (overlap.is_same_text[0]) {
+                same_text.push(left * terms + right);
+            } else if (overlap.is_same_text[1]) {
+                same_text.push(right * terms + left);
+            }
+        }
+    }
+    // of two keywords for one text only the preferred one is a keyword
+    List<int> shadowed = [];
+    for (int entry in same_text) {
+        if (keywords.contains(entry / terms) && keywords.contains(entry % terms)) {
+            shadowed.push(entry % terms);
+        }
+    }
+    for (int keyword in keywords) {
+        if (!shadowed.contains(keyword)) {
+            conflicts.forgive(keyword, word);
+            conflicts.forgive(word, keyword);
+        }
+    }
+    for (int index in 0 .. lang.grammar.externals.size()) {
+        conflicts.note_all(lang.external_base + index);
+        if (lang.external_terminal[index] >= 0) {
+            conflicts.note_all(lang.external_terminal[index]);
+        }
+    }
+    return conflicts;
+}
