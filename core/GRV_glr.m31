@@ -236,6 +236,9 @@ int Parser.compare_trees(int left, int right) {
     while (pending.size() > 0) {
         int right_node = pending.pop();
         int left_node = pending.pop();
+        if (left_node == right_node) {
+            continue;
+        }
         if (tree.node_symbol[left_node] != tree.node_symbol[right_node]) {
             if (tree.node_symbol[left_node] < tree.node_symbol[right_node]) {
                 return -1;
@@ -511,7 +514,34 @@ int Parser.token_for(int head, int position, int token_id) {
     }
     /* (else the state the token was read in joins contexts with other tokens, a blank before a word: the word is a
      * token of its own in an HTML attribute; tree-sitter does not join such states) */
+    int extra_end = end_of_extra(state);
+    if (extra_end >= 0) {
+        // whatever comes next, only the reduction can: nothing is read for it, as in tree-sitter
+        tokens.push(Token(position, extra_end, position, position, position, -1, stack.scan[head], stack.scan[head]));
+        return tokens.size() - 1;
+    }
     return read_token(head, position, table.valid_id[state]);
+}
+
+/* A token on which `state` reduces, if that one reduction, to an extra (a whole comment was read), is all it does on
+ * any token, but for the extras that may start anywhere: those shifts are the ones of state 0. Otherwise -1. */
+int Parser.end_of_extra(int state) {
+    int first = table.state_off[state];
+    int limit = table.state_off[state + 1];
+    if (first == limit) {
+        return -1;
+    }
+    int action = table.entries[first] % GRV_lr.ACTION_SPAN;
+    if (action % 4 != GRV_lr.REDUCE || !table.lang.has_flag(table.lang.prod_lhs[action / 4], GRV_lang.F_EXTRA)) {
+        return -1;
+    }
+    for (int index in first + 1 .. limit) {
+        int entry = table.entries[index];
+        if (entry / GRV_lr.ACTION_SPAN < table.lang.term_count && entry % GRV_lr.ACTION_SPAN != action && entry != table.entries[table.find(0, entry / GRV_lr.ACTION_SPAN)]) {
+            return -1;
+        }
+    }
+    return table.entries[first] / GRV_lr.ACTION_SPAN;
 }
 
 // moves the version `other` of the work list to `heads` and `dyns`
@@ -826,6 +856,11 @@ void Parser.try_reuse() {
     int position = next_position[0];
     while (true) {
         int state = stack.state[head];
+        int extra_end = end_of_extra(state);
+        if (extra_end >= 0) {
+            head = reduce(head, single_action_argument(state, extra_end), position, position, false);
+            continue;
+        }
         reuse_head = head;
         int node = reuse_candidate(position, state);
         if (node < 0) {

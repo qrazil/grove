@@ -148,6 +148,9 @@ match (lexer_of("tests/data/lua/grammar.json")) {
             }
         }
         check.eq_int("fuzz (lua): every parse finished with a root", finished, 150);
+        GRV_tree.Tree remarks = GRV_glr.parse(lexer, "-- one\n".repeat(50));
+        check.ok("comments are no error", !remarks.has_errors());
+        check.ok("and nothing after a comment is read to end it", remarks.lookahead[remarks.kids[remarks.kid_at[remarks.root]]] <= 1);
         check.ok("an unclosed long string is an error", GRV_glr.parse(lexer, "local s = [==[ never closed\nx = 1\n").has_errors());
     }
 }
