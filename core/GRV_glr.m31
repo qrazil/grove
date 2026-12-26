@@ -14,8 +14,8 @@
  * Incremental: given a tree whose root was edited (GRV_edit), the parser walks the
  * old tree beside the new text. When there is one version, and at the position the
  * parser has reached the old tree has a node that starts there and is unchanged,
- * not an error and not fragile, whose first token the lexer would produce again in
- * this state, and the table has a goto for its symbol, the node is pushed whole.
+ * not an error and not fragile, that was made in this very parse state, and whose
+ * first token the lexer would produce again, the node is pushed whole.
  * Fragile means built while there was more than one version or from a state with
  * several actions: its shape may depend on context, so it is never reused.
  *
@@ -51,7 +51,6 @@ type Stack {
     List<int> node = [];
     List<int> extra = [];
     List<int> scan = [];
-    List<int> dirty = [];
     /* two hashes of the states from the bottom of the stack to this entry (and of whether each entry
      * holds an error): equal hashes mean the same shape, which is what lets two versions merge */
     List<int> shape = [];
@@ -59,11 +58,6 @@ type Stack {
 }
 
 int Stack.push(int top_state, int under, int tree_node, bool is_extra, int scan_index, int error_mark) {
-    int is_dirty = 0;
-    if (under >= 0) {
-        is_dirty = dirty[under];
-    }
-    dirty.push(is_dirty);
     int code = top_state * 2 + error_mark + 1;
     if (under >= 0) {
         shape.push((shape[under] * 31337 + code) % 1000000007);
@@ -91,7 +85,6 @@ int Stack.copy_entry(Stack old, int from, int under) {
     node.push(old.node[from]);
     extra.push(old.extra[from]);
     scan.push(old.scan[from]);
-    dirty.push(old.dirty[from]);
     shape.push(old.shape[from]);
     shape_other.push(old.shape_other[from]);
     return state.size() - 1;
@@ -220,22 +213,17 @@ int Parser.reduce(int head, int production, int position, int examined, bool is_
         node_flags = node_flags + GRV_tree.FLAG_FRAGILE;
     }
     int node_end = position - trailing_total;
-    if (!is_fragile && stack.dirty[head] == 1 && !has_fragile_flag(node_flags)) {
-        node_flags = node_flags + GRV_tree.FLAG_FRAGILE;
-    }
     int node = tree.add_node(lhs, production, children, node_flags, examined - node_end);
     if (children.size() == 0) {
         tree.scan_in[node] = stack.scan[head];
         tree.scan_out[node] = stack.scan[head];
+        tree.state_in[node] = stack.state[head];
     }
     int target = goto_state(stack.state[current], lhs);
     int scan_index = stack.scan[head];
     int top = stack.push(target, current, node, is_extra, scan_index, error_mark_of(node));
     for (int extra_node in trailing) {
         top = stack.push(target, top, extra_node, true, scan_index, error_mark_of(extra_node));
-        if (tree.has_flag(extra_node, GRV_tree.FLAG_ERROR)) {
-            stack.dirty[top] = 1;
-        }
     }
     return top;
 }
@@ -588,6 +576,7 @@ void Parser.process(int index) {
             int leaf = tree.add_token(term, start - position, stop - start, examined - stop, GRV_tree.FLAG_EXTRA + leaf_flags);
             tree.scan_in[leaf] = stack.scan[head];
             tree.scan_out[leaf] = shift_scan;
+            tree.state_in[leaf] = state;
             for (int member in 0 .. heads.size()) {
                 queue_next(stack.push(state, heads[member], leaf, true, shift_scan, 0), stop, dyns[member]);
             }
@@ -625,6 +614,7 @@ void Parser.process(int index) {
             int leaf = tree.add_token(term, start - position, stop - start, examined - stop, leaf_flags);
             tree.scan_in[leaf] = stack.scan[head];
             tree.scan_out[leaf] = shift_scan;
+            tree.state_in[leaf] = state;
             for (int member in 0 .. heads.size()) {
                 queue_next(stack.push(argument, heads[member], leaf, false, shift_scan, 0), stop, dyns[member]);
             }
@@ -770,7 +760,7 @@ bool Parser.can_reuse(int node, int position, int state) {
          * or one reduction (done first, then the node is looked at again); anything else is not reusable */
         int kind = single_action_kind(state, leaf_symbol);
         if (kind == GRV_lr.SHIFT) {
-            if (goto_state(state, symbol) < 0) {
+            if (tree.state_in[node] != state || goto_state(state, symbol) < 0) {
                 return false;
             }
         } else if (kind != GRV_lr.REDUCE) {
@@ -867,9 +857,7 @@ void Parser.try_reuse() {
 // wrap `children` in an ERROR node (an extra) and push it on `under`, the scanner being in state `scan_index` after it
 int Parser.push_error(int under, List<int> children, int under_state, int scan_index) {
     int node = tree.add_node(table.lang.error_symbol, -1, children, GRV_tree.FLAG_EXTRA + GRV_tree.FLAG_ERROR, 0);
-    int entry = stack.push(under_state, under, node, true, scan_index, 1);
-    stack.dirty[entry] = 1;
-    return entry;
+    return stack.push(under_state, under, node, true, scan_index, 1);
 }
 
 // ends the parse with one ERROR over everything on the stack of `head` and the text after `position`, where it stands
@@ -1118,10 +1106,6 @@ pub bool Parser.has_finished_after(int budget_ns) {
         }
     }
     return true;
-}
-
-bool has_fragile_flag(int node_flags) {
-    return (node_flags / GRV_tree.FLAG_FRAGILE) % 2 == 1;
 }
 
 // ---------------------------------------------------------------- reuse

@@ -47,6 +47,9 @@ pub type Tree {
      * `scan_in` state, and leaves it in `scan_out`. */
     pub List<int> scan_in = [];
     pub List<int> scan_out = [];
+    /* The parse state before the first token of the node (that of the entry under it on the stack): an old node may
+     * be reused only in that state, everything inside it was read in states that follow from it. */
+    pub List<int> state_in = [];
     pub List<bytes> scan_states = [];
     Map<str, int> scan_ids = {};
 }
@@ -100,6 +103,7 @@ pub int Tree.add_token(int symbol, int token_padding, int token_size, int token_
     repeat_depth.push(0);
     scan_in.push(0);
     scan_out.push(0);
+    state_in.push(-1);
     return node_symbol.size() - 1;
 }
 
@@ -205,9 +209,11 @@ int Tree.build(int symbol, int prod, List<int> children, int node_flags, int red
     if (children.size() > 0) {
         scan_in.push(scan_in[children[0]]);
         scan_out.push(scan_out[children[children.size() - 1]]);
+        state_in.push(state_in[children[0]]);
     } else {
         scan_in.push(0);
         scan_out.push(0);
+        state_in.push(-1);
     }
     for (int child in children) {
         kids.push(child);
@@ -248,9 +254,11 @@ pub int Tree.add_raw(int symbol, int prod, List<int> children, int node_padding,
     if (children.size() > 0) {
         scan_in.push(scan_in[children[0]]);
         scan_out.push(scan_out[children[children.size() - 1]]);
+        state_in.push(state_in[children[0]]);
     } else {
         scan_in.push(0);
         scan_out.push(0);
+        state_in.push(-1);
     }
     for (int child in children) {
         kids.push(child);
@@ -425,6 +433,7 @@ pub bool Compactor.did_step(int units) {
             fresh.repeat_depth.push(source.repeat_depth[node]);
             fresh.scan_in.push(source.scan_in[node]);
             fresh.scan_out.push(source.scan_out[node]);
+            fresh.state_in.push(source.state_in[node]);
             for (int child in made) {
                 fresh.kids.push(child);
             }

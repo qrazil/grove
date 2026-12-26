@@ -66,6 +66,7 @@ int Change.edit_node(int node, int old_position, int new_position) {
         int leaf = tree.add_token(tree.node_symbol[node], new_node_start - new_position, new_node_end - new_node_start, tree.lookahead[node], node_flags);
         tree.scan_in[leaf] = tree.scan_in[node];
         tree.scan_out[leaf] = tree.scan_out[node];
+        tree.state_in[leaf] = tree.state_in[node];
         return leaf;
     }
     int old_cursor = old_position;

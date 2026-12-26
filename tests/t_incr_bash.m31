@@ -36,6 +36,18 @@ GRV_tree.Tree reparse(GRV_check.Check check, str name, GRV_lexer.Lexer lexer, GR
     return parser.tree;
 }
 
+// `before` + `old` + `after`, then `old` becomes `added` and `old` again: the tree of a fresh parse each time
+void replay(GRV_check.Check check, str name, GRV_lexer.Lexer lexer, str before, str old, str added, str after) {
+    int place = before.size();
+    GRV_tree.Tree tree = GRV_glr.parse(lexer, before + old + after);
+    GRV_edit.apply(tree, place, place + old.size(), place + added.size());
+    tree = GRV_glr.reparse(lexer, before + added + after, tree);
+    check.eq_str(name, tree.full(), GRV_glr.parse(lexer, before + added + after).full());
+    GRV_edit.apply(tree, place, place + added.size(), place + old.size());
+    tree = GRV_glr.reparse(lexer, before + old + after, tree);
+    check.eq_str(name + ", undone", tree.full(), GRV_glr.parse(lexer, before + old + after).full());
+}
+
 str part = "copy() {\n    local from=\"$1\"\n    cat <<EOF\nfrom $from\nto ${2:-here}\nEOF\n    [[ $from =~ ^a+$ ]] && echo a\"$from\"b\n}\n\n";
 str source = part.repeat(4);
 int middle = part.size() * 2 + part.index_of("from $from").or(0);
@@ -49,6 +61,8 @@ match (GRV_grammar.load(read_or_empty("tests/data/bash/grammar.json"))) {
         str added = "a $new line\n";
         str changed = source.substr(0, middle) + added + source.substr(middle, source.size());
         tree = reparse(check, "a line typed in a heredoc", lexer, tree, changed, middle, middle, middle + added.size());
+        // the statements of a repeat are joined by balancing, not by a reduction: they have a state too
+        replay(check, "a string opens or closes before an if", lexer, "{", "\"", "", "}\nif v;then\")\"\n\"\"\n\"\"\nfi\n\"\"");
         reparse(check, "and taken out again", lexer, tree, source, middle, middle + added.size(), middle);
     }
 }
