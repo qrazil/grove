@@ -6,7 +6,9 @@
  *   stress GRAMMAR.json keys PATH ...              first parse, then single key strokes in nine places
  *   stress GRAMMAR.json replay 0|1 PATH ...        one edit and its undo, written into the text (reduce_edit.py); 1 shows
  *                                               the two trees where they differ
- *   stress GRAMMAR.json edits STEPS PATH ...       random edits and their undo; incremental against scratch
+ *   stress GRAMMAR.json edits STEPS[:SEED[:QUERY.scm]] PATH ...
+ *                                               random edits and their undo; incremental against scratch, trees and
+ *                                               the captures of QUERY.scm
  *
  * `parse` and `keys` print one line per file. `edits` prints one line per difference (step, seed, range, text put
  * in) and a summary per file; a difference on a text with a syntax error is counted apart from one on valid text.
@@ -18,6 +20,7 @@ import core.GRV_glr;
 import core.GRV_grammar;
 import core.GRV_lang;
 import core.GRV_lexer;
+import core.GRV_query;
 import core.GRV_tree;
 import io;
 import os;
@@ -147,11 +150,31 @@ str quoted(str text) {
     return "'" + text.split("\n").join("\\n") + "'";
 }
 
-void edits(GRV_lexer.Lexer lexer, str path, int steps) {
+// the byte after the last line break before `offset`
+int row_start(str text, int offset) {
+    int place = offset;
+    while (place > 0 && text.byte_at(place - 1) != 10) {
+        place = place - 1;
+    }
+    return place;
+}
+
+// what `query` captures in the whole text, a line each
+str captures(GRV_query.Query query, GRV_tree.Tree tree, str text) {
+    List<str> out = [];
+    for (GRV_query.Found one in GRV_query.run(query, tree, text, 0, text.size())) {
+        out.push(one.name + " " + str(one.start) + "-" + str(one.stop));
+    }
+    return out.join("\n");
+}
+
+/* A third of the edits begin at the start of a row, and one in twelve cuts the text off there: what a scanner saw of
+ * the next row must count. `seed` 0 is the series without them that round 1 used. */
+void edits(GRV_lexer.Lexer lexer, str path, int steps, int seed, Option<GRV_query.Query> query) {
     str original = slurp(path);
     str source = original;
     List<str> snippets = ["", " ", "\n", "1", "x", ";", "(", ")", "{", "}", "[", "\"", "'", ",", ":", "#", "    ", "\n\n", "/* c */", "<", "`", "- ", "=", "$"];
-    Random random = Random(source.size() + 17);
+    Random random = Random(source.size() + 17 + seed * 7919);
     GRV_tree.Tree tree = GRV_glr.parse(lexer, source);
     int valid = 0;
     int valid_wrong = 0;
@@ -160,9 +183,19 @@ void edits(GRV_lexer.Lexer lexer, str path, int steps) {
     int slow_us = 0;
     int lexed = 0;
     int fresh_lexed = 0;
+    int captures_wrong = 0;
     for (int step in 0 .. steps) {
         int start = boundary(source, random.next(source.size() + 1));
         int stop = start + random.next(3);
+        bool is_cut = false;
+        if (seed != 0) {
+            int kind = random.next(12);
+            if (kind < 4) {
+                start = row_start(source, start);
+                stop = start + random.next(3);
+            }
+            is_cut = kind == 0;
+        }
         if (stop > source.size()) {
             stop = source.size();
         }
@@ -176,6 +209,10 @@ void edits(GRV_lexer.Lexer lexer, str path, int steps) {
                 upto = source.size();
             }
             added = source.substr(from, boundary(source, upto));
+        }
+        if (is_cut) {
+            stop = source.size();
+            added = "";
         }
         str changed = source.substr(0, start) + added + source.substr(stop, source.size());
         for (int direction in 0 .. 2) {
@@ -218,13 +255,25 @@ void edits(GRV_lexer.Lexer lexer, str path, int steps) {
             if (!is_equal && (!fresh.tree.has_errors() || invalid_wrong <= 2)) {
                 print("  WRONG " + path + " step " + str(step) + "/" + str(direction) + " [" + str(start) + "," + str(old_end) + ") -> " + str(new_end) + " put " + quoted(added) + " fresh " + state_of(fresh.tree) + " incremental " + state_of(parser.tree) + " visibly " + str(!is_visible_equal));
             }
+            match (query) {
+                case None: {
+                }
+                case Some(GRV_query.Query asked): {
+                    if (captures(asked, parser.tree, after) != captures(asked, fresh.tree, after)) {
+                        captures_wrong = captures_wrong + 1;
+                        if (is_equal) {
+                            print("  WRONG captures only " + path + " step " + str(step) + "/" + str(direction) + " [" + str(start) + "," + str(old_end) + ") -> " + str(new_end) + " put " + quoted(added));
+                        }
+                    }
+                }
+            }
             tree = parser.tree;
         }
         if (tree.arena_size() > 400000) {
             tree = tree.compact();
         }
     }
-    print("EDITS " + path + " bytes " + str(source.size()) + " valid " + str(valid) + " wrong " + str(valid_wrong) + " broken " + str(invalid) + " wrong " + str(invalid_wrong) + " slowest_us " + str(slow_us) + " lexed " + str(lexed) + " of " + str(fresh_lexed));
+    print("EDITS " + path + " bytes " + str(source.size()) + " valid " + str(valid) + " wrong " + str(valid_wrong) + " broken " + str(invalid) + " wrong " + str(invalid_wrong) + " slowest_us " + str(slow_us) + " lexed " + str(lexed) + " of " + str(fresh_lexed) + " captures " + str(captures_wrong));
 }
 
 // PATH holds `before \x01 old \x02 new \x03 after`: old becomes new and new becomes old again
@@ -261,7 +310,7 @@ str verdict(GRV_lexer.Lexer lexer, str text, GRV_tree.Tree tree, bool is_shown) 
 
 List<str> argv = os.arguments();
 if (argv.size() < 4) {
-    print("usage: stress GRAMMAR.json parse LIMIT_MS PATH ... | replay 0|1 PATH ... | tree 0 PATH ... | keys PATH ... | edits STEPS PATH ...");
+    print("usage: stress GRAMMAR.json parse LIMIT_MS PATH ... | replay 0|1 PATH ... | tree 0 PATH ... | keys PATH ... | edits STEPS[:SEED[:QUERY.scm]] PATH ...");
     os.exit(2);
 }
 str grammar_text = slurp(argv[1]);
@@ -279,7 +328,16 @@ match (GRV_grammar.load(grammar_text)) {
                 keys(lexer, argv[index]);
             }
         } else {
-            int number = argv[3].parse_int().or(0);
+            List<str> parts = argv[3].split(":");
+            int number = parts[0].parse_int().or(0);
+            int seed = 0;
+            Option<GRV_query.Query> query = Option<GRV_query.Query>.None;
+            if (parts.size() > 1) {
+                seed = parts[1].parse_int().or(0);
+            }
+            if (parts.size() > 2) {
+                query = Option<GRV_query.Query>.Some(GRV_query.parse(slurp(parts[2])));
+            }
             for (int index in 4 .. argv.size()) {
                 if (argv[2] == "parse") {
                     parse_file(lexer, argv[index], number);
@@ -289,7 +347,7 @@ match (GRV_grammar.load(grammar_text)) {
                     print("@@ " + argv[index]);
                     print(GRV_glr.parse(lexer, slurp(argv[index])).sexp());
                 } else {
-                    edits(lexer, argv[index], number);
+                    edits(lexer, argv[index], number, seed, query);
                 }
             }
         }

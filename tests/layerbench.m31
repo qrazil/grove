@@ -1,7 +1,7 @@
 /* Documents with other languages inside, through the editor seam: how long the layers take, and whether they are
  * right after edits. Not run by test.sh: a time is not a fixture.
  *
- *   layerbench HOST TEXT EDITS LANGUAGE ...
+ *   layerbench HOST TEXT EDITS[:SEED] LANGUAGE ...
  *
  * Every LANGUAGE (HOST among them) is added with its highlights and injections. Opens TEXT, goes down it a page at a
  * time with ticks of 8 ms, types a letter in the middle, then makes EDITS random edits near the shown rows: after
@@ -94,11 +94,16 @@ str first_difference(List<str> left, List<str> right) {
 
 List<str> argv = os.arguments();
 if (argv.size() < 5) {
-    print("usage: layerbench HOST TEXT EDITS LANGUAGE ...");
+    print("usage: layerbench HOST TEXT EDITS[:SEED] LANGUAGE ...");
     os.exit(2);
 }
 str host = argv[1];
-int edits = argv[3].parse_int().or(0);
+List<str> parts = argv[3].split(":");
+int edits = parts[0].parse_int().or(0);
+int seed = 0;
+if (parts.size() > 1) {
+    seed = parts[1].parse_int().or(0);
+}
 GRV_med.Backend backend = GRV_med.Backend();
 backend.cache_directory = "tmp/cache";
 for (int index in 4 .. argv.size()) {
@@ -137,8 +142,8 @@ while (first < lines.size()) {
     first = first + PAGE;
 }
 print("page by page, " + str(count) + " pages: " + told(pages) + ", average us a page " + str(pages.total / count) + ", slowest highlights call us " + str(slowest_draw));
-Random random = Random(lines.size() + 5);
-List<str> snippets = ["x", " ", "`", "*", "\"", "'", "(", ")", "{", "}", "#", "<", ">", "1", "```", "a: b", "-", "|", "_", "</p>"];
+Random random = Random(lines.size() + 5 + seed * 7919);
+List<str> snippets = ["x", " ", "`", "*", "\"", "'", "(", ")", "{", "}", "#", "<", ">", "1", "```", "a: b", "-", "|", "_", "</p>", "$", ";", "=", ",", "[", "]"];
 int wrong = 0;
 int slowest = 0;
 int longest = 0;
@@ -153,6 +158,9 @@ for (int step in 0 .. edits) {
     settle(backend);
     str line = lines[row];
     int column = random.next(line.size() + 1);
+    if (seed != 0 && random.next(3) == 0) {
+        column = 0;
+    }
     while (column < line.size() && (line.byte_at(column) & 192) == 128) {
         column = column + 1;
     }
