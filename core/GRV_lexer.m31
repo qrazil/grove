@@ -33,6 +33,7 @@ import core.GRV_tokens;
 
 const int ROW = 128;
 const int WIDE_SPAN = 2097152;
+const int BYTE_ORDER_MARK = 65279;
 /// below every lexical precedence
 const int LOWEST = -2000000000;
 
@@ -328,12 +329,17 @@ pub bool Lexer.is_scanner_at_rest(bytes state) {
     }
 }
 
-/** Lex one token at byte `from` for a parse state whose valid set is `valid`.
+/** Lex one token at byte `position` for a parse state whose valid set is `valid`.
  * Sets token_term (0 at the end of input, -1 if nothing matches), token_start,
  * token_end, and token_examined: the end of the last character the lexer looked at,
  * which a later edit must not touch if the token is to be reused. */
-pub void Lexer.scan(str text, int from, int valid) {
+pub void Lexer.scan(str text, int position, int valid) {
     has_external_token = false;
+    int from = position;
+    // a byte order mark at the start of a file is padding, as in tree-sitter's ts_lexer_start
+    if (position == 0 && text.size() >= 3 && decode(text, 0) / 8 == BYTE_ORDER_MARK) {
+        from = 3;
+    }
     if (can_scan_external(text, from, valid)) {
         return;
     }

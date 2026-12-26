@@ -1,0 +1,4 @@
+@@ markdown tests/oracle/fixtures/markdown/bom.md
+injection.content 0 5 0 6
+injection.content 2 0 2 4
+injection.content 4 2 4 3

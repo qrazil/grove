@@ -1,0 +1,16 @@
+@@ python tests/oracle/fixtures/python/bom.py
+statement.outer 0 3 0 11
+parameter.inner 0 10 0 11
+conditional.outer 1 0 2 9
+block.outer 1 0 2 9
+statement.outer 1 0 2 9
+conditional.inner 1 3 1 4
+conditional.inner 2 4 2 9
+block.inner 2 4 2 9
+statement.outer 2 4 2 9
+assignment.outer 2 4 2 9
+assignment.lhs 2 4 2 5
+assignment.inner 2 4 2 5
+number.inner 2 8 2 9
+assignment.inner 2 8 2 9
+assignment.rhs 2 8 2 9

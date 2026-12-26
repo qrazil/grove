@@ -1,0 +1,6 @@
+@@ markdown tests/oracle/fixtures/markdown/bom.md
+markup.heading.1 0 3 1 0
+spell 0 5 0 6
+spell 2 0 2 4
+markup.list 4 0 4 2
+spell 4 2 4 3

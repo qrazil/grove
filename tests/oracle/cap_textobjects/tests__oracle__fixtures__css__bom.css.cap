@@ -1,0 +1,4 @@
+@@ css tests/oracle/fixtures/css/bom.css
+assignment.outer 0 7 0 18
+assignment.lhs 0 7 0 12
+assignment.inner 0 7 0 12
