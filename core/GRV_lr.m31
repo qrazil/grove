@@ -2,12 +2,14 @@
  * conflict resolution.
  *
  * 1. states are kernels of items `production * 64 + dot`, each item with a
- *    lookahead set, built from the start state outward;
+ *    lookahead set, built from the start state outward; items that differ only
+ *    in the symbols before the dot are one (`find_twins`);
  * 2. a new state with the same core as an existing one is merged into it only
  *    if that creates no conflict neither state had (Pager's idea, tested
  *    directly on the reduce and shift sets); otherwise it stays separate. Plain
  *    LALR merging was tried first and parsed `a = b = c` wrongly in C: a
- *    spurious reduce/shift conflict, resolved by precedence, killed the shift;
+ *    spurious reduce/shift conflict, resolved by precedence, killed the shift.
+ *    What that leaves apart needlessly `merge_compatible` joins at the end;
  * 3. actions: shift, reduce, accept, goto. A shift/reduce or reduce/reduce
  *    conflict is resolved by static precedence and associativity; what it
  *    cannot resolve stays as several actions on the same lookahead, and the
@@ -26,6 +28,7 @@
  * binary search over a state's run; action = `argument * 4 + kind`. */
 
 import core.GRV_lang;
+import core.GRV_tokens;
 
 pub const int SHIFT = 0;
 pub const int REDUCE = 1;
@@ -109,9 +112,12 @@ bool has_bit(List<int> source, int cursor, int bit) {
 type Gen {
     GRV_lang.Lang lang;
     Table table;
+    GRV_tokens.Conflicts conflicts;
     int width = 1;
     int term_count = 0;
     List<List<int>> prods_of = [];
+    // per item `production * 64 + dot`: the first item that means the same from there on (`find_twins`)
+    List<int> twin = [];
     List<int> nullable = [];
     List<int> first = [];
     List<List<int>> kernel = [];
@@ -139,6 +145,40 @@ type Gen {
     List<int> scratch = [];
     bool is_scratch_nullable = false;
     int accept_prod = 0;
+}
+
+/* Items whose productions make the same node and differ only in symbols before the dot are one item, as in
+ * tree-sitter's ParseItem: what has been read plays no part any more. `a + . b` and `a - . b` of equal
+ * precedence so lead to one state, which is what keeps the number of LR(1) states down. */
+void Gen.find_twins() {
+    Map<str, int> first_like = {};
+    for (int prod in 0 .. lang.prod_lhs.size()) {
+        int length = lang.prod_length[prod];
+        int start = lang.prod_start[prod];
+        // before the dot only fields and aliases count, after it everything
+        List<str> rest = [""];
+        for (int back in 1 .. length + 1) {
+            int step = start + length - back;
+            rest.push(str(lang.step_symbol[step]) + "," + str(lang.step_field[step]) + "," + str(lang.step_alias[step]) + "," + str(lang.step_prec[step]) + "," + str(lang.step_assoc[step]) + ";" + rest[back - 1]);
+        }
+        str read = str(lang.prod_lhs[prod]) + "," + str(length) + "," + str(lang.prod_dyn[prod]) + ";";
+        twin.push(prod * ITEM_SPAN);
+        for (int dot in 1 .. ITEM_SPAN) {
+            int item = prod * ITEM_SPAN + dot;
+            if (dot <= length) {
+                int step = start + dot - 1;
+                read = read + str(lang.step_field[step]) + "," + str(lang.step_alias[step]) + ";";
+                str key = read + str(lang.step_prec[step]) + "," + str(lang.step_assoc[step]) + "." + rest[length - dot];
+                int known = first_like.get(key).or(-1);
+                if (known < 0) {
+                    first_like.set(key, item);
+                } else {
+                    item = known;
+                }
+            }
+            twin.push(item);
+        }
+    }
 }
 
 int Gen.nonterminal_index(int symbol) {
@@ -336,7 +376,7 @@ void Gen.add_danger(int state, int prod, int term) {
 }
 
 /* Which terminals of which lookaheads matter, on the LALR automaton: in a state that reduces, those on which
- * the reduction removes another action (`resolve`), and those an external scanner is told about. */
+ * the reduction removes another action (`resolve`), and those that change what is read there (GRV_tokens). */
 void Gen.find_danger() {
     for (int state in 0 .. kernel.size()) {
         List<int> none = [];
@@ -410,7 +450,7 @@ bool Gen.did_spread_danger(int state, List<bool> can_tail_vanish) {
             int next = lang.step_symbol[lang.prod_start[prod]];
             int target = targets.get(next).or(-1);
             if (target >= 0) {
-                int item_index = item_at(kernel[target], prod * ITEM_SPAN + 1);
+                int item_index = item_at(kernel[target], twin[prod * ITEM_SPAN + 1]);
                 if (item_index >= 0) {
                     did_merge_bits(below, base, danger[target], item_index * width, width);
                 }
@@ -446,7 +486,7 @@ bool Gen.did_spread_danger(int state, List<bool> can_tail_vanish) {
         int next = lang.step_symbol[lang.prod_start[prod] + dot];
         int target = targets.get(next).or(-1);
         if (target >= 0) {
-            int next_index = item_at(kernel[target], items[item_index] + 1);
+            int next_index = item_at(kernel[target], twin[items[item_index] + 1]);
             if (next_index >= 0 && did_merge_bits(danger[state], item_index * width, danger[target], next_index * width, width)) {
                 did_grow = true;
             }
@@ -525,7 +565,7 @@ void Gen.build_lr1() {
                     bucket_items.push([]);
                     bucket_look.push([]);
                 }
-                bucket_items[slot].push(items[item_index] + 1);
+                bucket_items[slot].push(twin[items[item_index] + 1]);
                 for (int i in 0 .. width) {
                     bucket_look[slot].push(lookaheads[item_index * width + i]);
                 }
@@ -543,7 +583,7 @@ void Gen.build_lr1() {
                         bucket_items.push([]);
                         bucket_look.push([]);
                     }
-                    bucket_items[slot].push(prod * ITEM_SPAN + 1);
+                    bucket_items[slot].push(twin[prod * ITEM_SPAN + 1]);
                     for (int i in 0 .. width) {
                         bucket_look[slot].push(ahead[nonterminal_index(symbol) * width + i]);
                     }
@@ -565,7 +605,12 @@ void Gen.build_lr1() {
             List<int> sorted_look = [];
             for (int packed in order) {
                 int item_index = packed % 1048576;
-                sorted_items.push(bucket_items[slot][item_index]);
+                int item = packed / 1048576;
+                if (sorted_items.size() > 0 && sorted_items[sorted_items.size() - 1] == item) {
+                    did_merge_bits(sorted_look, sorted_look.size() - width, bucket_look[slot], item_index * width, width);
+                    continue;
+                }
+                sorted_items.push(item);
                 for (int i in 0 .. width) {
                     sorted_look.push(bucket_look[slot][item_index * width + i]);
                 }
@@ -793,6 +838,7 @@ void Gen.build_actions() {
                 }
             }
         }
+        List<int> valid_bits = term_bits(lang, terms);
         for (int term in terms) {
             List<int> chosen = resolve(items, term, shift_to.get(term).or(-1), reduces.get(term).or([]));
             if (is_measuring) {
@@ -802,7 +848,7 @@ void Gen.build_actions() {
                         add_danger(state, prod, term);
                     }
                 }
-                if (lang.scan_terms.contains(term)) {
+                if (conflicts.is_disturbing(term, valid_bits)) {
                     for (int prod in reduces.get(term).or([])) {
                         add_danger(state, prod, term);
                     }
@@ -857,6 +903,23 @@ void Gen.add_reduce(Map<int, List<int>> reduces, List<int> terms, Map<int, int> 
     }
 }
 
+// the bits of `terms` and of the extras, which are valid everywhere (white space is no token)
+List<int> term_bits(GRV_lang.Lang lang, List<int> terms) {
+    List<int> bits = [];
+    for (int index in 0 .. (lang.term_count + WORD_BITS - 1) / WORD_BITS) {
+        bits.push(0);
+    }
+    for (int term in terms) {
+        did_set_bit(bits, 0, term);
+    }
+    for (int term in 1 .. lang.term_count) {
+        if (lang.has_flag(term, GRV_lang.F_EXTRA) && !lang.has_flag(term, GRV_lang.F_SKIP)) {
+            did_set_bit(bits, 0, term);
+        }
+    }
+    return bits;
+}
+
 int smaller(int left, int right) {
     if (left < right) {
         return left;
@@ -895,8 +958,9 @@ str item_key(List<int> items) {
 // ---------------------------------------------------------------- actions
 
 /// Build the parse tables of `lang`. `is_failed` / `error_text` say if it could not.
-Gen new_gen(GRV_lang.Lang lang, Table table, int width) {
-    Gen gen = Gen(lang, table);
+Gen new_gen(GRV_lang.Lang lang, Table table, GRV_tokens.Conflicts conflicts) {
+    Gen gen = Gen(lang, table, conflicts);
+    int width = table.width;
     gen.width = width;
     gen.term_count = lang.term_count;
     for (int i in 0 .. width) {
@@ -910,6 +974,7 @@ Gen new_gen(GRV_lang.Lang lang, Table table, int width) {
         gen.prods_of[lang.prod_lhs[prod]].push(prod);
         gen.left_out.push(0);
     }
+    gen.find_twins();
     gen.accept_prod = gen.prods_of[lang.accept_symbol][0];
     return gen;
 }
@@ -959,177 +1024,234 @@ void record_forks(Table table) {
 
 // ---------------------------------------------------------------- merging compatible states
 
+/* A partition of the states into classes that become one state each. Rows are lists of table entries; a class
+ * has the union of the rows of its states. */
 type Merger {
     Table table;
-    List<int> parent = [];
-    List<List<int>> rows = [];
+    GRV_tokens.Conflicts conflicts;
+    List<int> class_of = [];
+    List<List<int>> members = [];
+    // the classes to look at again: a state one of their states leads to has changed class
+    List<bool> is_waiting = [];
+    List<int> queue = [];
+    // per state: the states that lead to it
+    List<List<int>> sources = [];
 }
 
-int Merger.find(int state) {
-    int current = state;
-    while (parent[current] != current) {
-        parent[current] = parent[parent[current]];
-        current = parent[current];
+List<int> Merger.row_of(int state) {
+    return table.entries.slice(table.state_off[state], table.state_off[state + 1]);
+}
+
+List<int> Merger.valid_bits(List<int> row) {
+    List<int> terms = [];
+    for (int entry in row) {
+        if (entry / ACTION_SPAN < table.lang.term_count) {
+            terms.push(entry / ACTION_SPAN);
+        }
     }
-    return current;
+    return term_bits(table.lang, terms);
 }
 
-// the action of an entry with its target replaced by its class
+// an entry with the state it leads to replaced by its class
 int Merger.mapped(int entry) {
-    int symbol = entry / ACTION_SPAN;
     int action = entry % ACTION_SPAN;
     if (action % 4 == SHIFT || action % 4 == GOTO) {
-        action = find(action / 4) * 4 + action % 4;
+        return entry - action + class_of[action / 4] * 4 + action % 4;
     }
-    return symbol * ACTION_SPAN + action;
+    return entry;
 }
 
-// can the rows of the classes `left` and `right` be one: on every symbol both have, the same actions
-bool Merger.is_compatible(int left, int right) {
-    List<int> first = rows[left];
-    List<int> second = rows[right];
+// may `symbol`, which a row does not have, become valid where the terminals `valid` are
+bool Merger.is_harmless(int symbol, List<int> valid) {
+    return symbol >= table.lang.term_count || !conflicts.is_disturbing(symbol, valid);
+}
+
+// the mapped entries of `row` for the symbol of its entry `from`
+List<int> Merger.actions_at(List<int> row, int from) {
+    int symbol = row[from] / ACTION_SPAN;
+    List<int> actions = [];
+    int cursor = from;
+    while (cursor < row.size() && row[cursor] / ACTION_SPAN == symbol) {
+        actions.push(mapped(row[cursor]));
+        cursor = cursor + 1;
+    }
+    if (actions.size() > 1) {
+        actions.sort();
+    }
+    return actions;
+}
+
+/* The union of two rows, or nothing if their states cannot be one: on every symbol both have, they must have the
+ * same actions, and a symbol only one has must not change what is read for the other. */
+Option<List<int>> Merger.joined(List<int> left, List<int> left_valid, List<int> right, List<int> right_valid) {
+    Option<List<int>> none = Option<List<int>>.None;
+    List<int> out = [];
     int left_at = 0;
     int right_at = 0;
-    while (left_at < first.size() && right_at < second.size()) {
-        int left_symbol = first[left_at] / ACTION_SPAN;
-        int right_symbol = second[right_at] / ACTION_SPAN;
-        if (left_symbol < right_symbol) {
-            if (table.lang.scan_terms.contains(left_symbol)) {
-                return false;
+    while (left_at < left.size() || right_at < right.size()) {
+        int left_symbol = NOWHERE;
+        int right_symbol = NOWHERE;
+        if (left_at < left.size()) {
+            left_symbol = left[left_at] / ACTION_SPAN;
+        }
+        if (right_at < right.size()) {
+            right_symbol = right[right_at] / ACTION_SPAN;
+        }
+        if (left_symbol == right_symbol) {
+            List<int> actions = actions_at(left, left_at);
+            List<int> others = actions_at(right, right_at);
+            if (actions.size() != others.size()) {
+                return none;
             }
-            while (left_at < first.size() && first[left_at] / ACTION_SPAN == left_symbol) {
-                left_at = left_at + 1;
+            for (int index in 0 .. actions.size()) {
+                if (actions[index] != others[index]) {
+                    return none;
+                }
+                out.push(left[left_at + index]);
             }
-        } else if (right_symbol < left_symbol) {
-            if (table.lang.scan_terms.contains(right_symbol)) {
-                return false;
+            left_at = left_at + actions.size();
+            right_at = right_at + actions.size();
+        } else if (left_symbol < right_symbol) {
+            if (!is_harmless(left_symbol, right_valid)) {
+                return none;
             }
-            while (right_at < second.size() && second[right_at] / ACTION_SPAN == right_symbol) {
-                right_at = right_at + 1;
-            }
+            out.push(left[left_at]);
+            left_at = left_at + 1;
         } else {
-            List<int> left_actions = [];
-            List<int> right_actions = [];
-            while (left_at < first.size() && first[left_at] / ACTION_SPAN == left_symbol) {
-                left_actions.push(mapped(first[left_at]));
-                left_at = left_at + 1;
+            if (!is_harmless(right_symbol, left_valid)) {
+                return none;
             }
-            while (right_at < second.size() && second[right_at] / ACTION_SPAN == right_symbol) {
-                right_actions.push(mapped(second[right_at]));
-                right_at = right_at + 1;
-            }
-            left_actions.sort();
-            right_actions.sort();
-            if (left_actions.size() != right_actions.size()) {
-                return false;
-            }
-            for (int index in 0 .. left_actions.size()) {
-                if (left_actions[index] != right_actions[index]) {
-                    return false;
+            out.push(right[right_at]);
+            right_at = right_at + 1;
+        }
+    }
+    return Option<List<int>>.Some(out);
+}
+
+void Merger.wait_for(int class_id) {
+    if (!is_waiting[class_id] && members[class_id].size() > 1) {
+        is_waiting[class_id] = true;
+        queue.push(class_id);
+    }
+}
+
+// splits a class into parts whose states can be one
+void Merger.split(int class_id) {
+    List<List<int>> parts = [];
+    List<List<int>> rows = [];
+    List<List<int>> valid = [];
+    for (int state in members[class_id]) {
+        List<int> row = row_of(state);
+        List<int> bits = valid_bits(row);
+        bool is_placed = false;
+        for (int part in 0 .. parts.size()) {
+            match (joined(rows[part], valid[part], row, bits)) {
+                case None: {
+                }
+                case Some(List<int> union): {
+                    rows[part] = union;
+                    did_merge_bits(valid[part], 0, bits, 0, table.width);
+                    parts[part].push(state);
+                    is_placed = true;
                 }
             }
+            if (is_placed) {
+                break;
+            }
+        }
+        if (!is_placed) {
+            parts.push([state]);
+            rows.push(row);
+            valid.push(bits);
         }
     }
-    for (int index in left_at .. first.size()) {
-        if (table.lang.scan_terms.contains(first[index] / ACTION_SPAN)) {
-            return false;
+    members[class_id] = parts[0];
+    for (int part in 1 .. parts.size()) {
+        int added = members.size();
+        members.push(parts[part]);
+        is_waiting.push(false);
+        for (int state in parts[part]) {
+            class_of[state] = added;
         }
     }
-    for (int index in right_at .. second.size()) {
-        if (table.lang.scan_terms.contains(second[index] / ACTION_SPAN)) {
-            return false;
+    for (int part in 1 .. parts.size()) {
+        for (int state in parts[part]) {
+            for (int source in sources[state]) {
+                wait_for(class_of[source]);
+            }
         }
     }
-    return true;
 }
 
-// the union of two rows, sorted, each action once
-List<int> Merger.union_of(List<int> first, List<int> second) {
-    List<int> all = [];
-    for (int entry in first) {
-        all.push(mapped(entry));
-    }
-    for (int entry in second) {
-        all.push(mapped(entry));
-    }
-    all.sort();
-    List<int> out = [];
-    for (int entry in all) {
-        if (out.size() == 0 || out[out.size() - 1] != entry) {
-            out.push(entry);
-        }
-    }
-    return out;
-}
-
-/** Merge states that have the same core and compatible rows (on every symbol both have an action
- * for, the same actions to the same classes; a symbol only one has is kept). Only valid input
- * sees the table, and on valid input the merged state does what each of the old ones did; on
- * invalid input an error may be found a token later. This is how tree-sitter's table gets from
- * canonical LR(1) back to the size of LALR. Repeats until nothing merges, because merging two
- * states can make their predecessors compatible. */
-pub void merge_compatible(Table table, List<str> cores) {
+/** Make one state of those that have the same core and rows that agree (`Merger.joined`), as tree-sitter's
+ * minimize_parse_table does: all states of a core start as one class, and classes are split until the states of
+ * each agree, which also joins states that differ only in leading to one another. Only valid input sees the
+ * table, and on valid input the state does what each of the old ones did; on invalid input an error may be found a
+ * token later. This is how the table gets from canonical LR(1) back to about the size of LALR. */
+void merge_compatible(Table table, List<str> cores, GRV_tokens.Conflicts conflicts) {
     int count = table.state_count();
-    Merger merger = Merger(table);
+    Merger merger = Merger(table, conflicts);
+    Map<str, int> class_ids = {};
     for (int state in 0 .. count) {
-        merger.parent.push(state);
-        merger.rows.push(table.entries.slice(table.state_off[state], table.state_off[state + 1]));
+        int class_id = class_ids.get(cores[state]).or(-1);
+        if (class_id < 0) {
+            class_id = merger.members.size();
+            class_ids.set(cores[state], class_id);
+            merger.members.push([]);
+            merger.is_waiting.push(false);
+        }
+        merger.members[class_id].push(state);
+        merger.class_of.push(class_id);
+        merger.sources.push([]);
     }
-    Map<str, List<int>> groups = {};
     for (int state in 0 .. count) {
-        List<int> members = groups.get(cores[state]).or([]);
-        members.push(state);
-        groups.set(cores[state], members);
-    }
-    bool did_merge = true;
-    while (did_merge) {
-        did_merge = false;
-        for (str core in groups.keys()) {
-            List<int> roots = [];
-            for (int state in groups.get(core).or([])) {
-                if (merger.find(state) != state) {
-                    continue;
-                }
-                bool is_placed = false;
-                for (int root in roots) {
-                    if (merger.is_compatible(root, state)) {
-                        merger.rows[root] = merger.union_of(merger.rows[root], merger.rows[state]);
-                        merger.parent[state] = root;
-                        is_placed = true;
-                        did_merge = true;
-                        break;
-                    }
-                }
-                if (!is_placed) {
-                    roots.push(state);
-                }
+        for (int cursor in table.state_off[state] .. table.state_off[state + 1]) {
+            int action = table.entries[cursor] % ACTION_SPAN;
+            if (action % 4 == SHIFT || action % 4 == GOTO) {
+                merger.sources[action / 4].push(state);
             }
         }
     }
-    // renumber the classes in order of their first state and rebuild
-    List<int> new_id = [];
-    int classes = 0;
+    for (int class_id in 0 .. merger.members.size()) {
+        merger.wait_for(class_id);
+    }
+    int next = 0;
+    while (next < merger.queue.size()) {
+        merger.is_waiting[merger.queue[next]] = false;
+        merger.split(merger.queue[next]);
+        next = next + 1;
+    }
+    // number the classes in order of their first state and rebuild
+    List<int> order = [];
     for (int state in 0 .. count) {
-        if (merger.find(state) == state) {
-            new_id.push(classes);
-            classes = classes + 1;
-        } else {
-            new_id.push(-1);
+        if (merger.members[merger.class_of[state]][0] == state) {
+            order.push(merger.class_of[state]);
         }
+    }
+    List<int> new_id = [];
+    for (int class_id in 0 .. merger.members.size()) {
+        new_id.push(0);
+    }
+    for (int position in 0 .. order.size()) {
+        new_id[order[position]] = position;
     }
     List<int> new_off = [0];
     List<int> new_entries = [];
-    for (int state in 0 .. count) {
-        if (merger.find(state) != state) {
-            continue;
-        }
+    for (int class_id in order) {
+        Map<int, bool> seen = {};
         List<int> remapped = [];
-        for (int entry in merger.rows[state]) {
-            int action = entry % ACTION_SPAN;
-            if (action % 4 == SHIFT || action % 4 == GOTO) {
-                action = new_id[merger.find(action / 4)] * 4 + action % 4;
+        for (int state in merger.members[class_id]) {
+            for (int entry in merger.row_of(state)) {
+                int action = entry % ACTION_SPAN;
+                int moved = entry;
+                if (action % 4 == SHIFT || action % 4 == GOTO) {
+                    moved = entry - action + new_id[merger.class_of[action / 4]] * 4 + action % 4;
+                }
+                if (!seen.contains(moved)) {
+                    seen.set(moved, true);
+                    remapped.push(moved);
+                }
             }
-            remapped.push((entry / ACTION_SPAN) * ACTION_SPAN + action);
         }
         remapped.sort();
         for (int entry in remapped) {
@@ -1173,7 +1295,7 @@ pub void merge_compatible(Table table, List<str> cores) {
 
 // the automaton that keeps apart the states of the LALR automaton `lalr` whose lookaheads differ in `danger`
 Gen split_states(Gen lalr, Table table, List<List<int>> danger) {
-    Gen gen = new_gen(lalr.lang, table, lalr.width);
+    Gen gen = new_gen(lalr.lang, table, lalr.conflicts);
     gen.compute_first();
     gen.danger = danger;
     for (int state in 0 .. lalr.kernel.size()) {
@@ -1191,8 +1313,8 @@ Gen split_states(Gen lalr, Table table, List<List<int>> danger) {
  *
  * Two passes. The first merges states of equal core (LALR). `find_danger` and `spread_danger` then work out,
  * for every item, the terminals whose presence in its lookahead changes an action, there or further on. The
- * second pass keeps apart states whose lookaheads differ on those terminals and merges the rest. When that
- * makes too many states (sql: 81 800), only the states that reduce are split, by the danger found in them
+ * second pass keeps apart states whose lookaheads differ on those terminals and merges the rest. If that makes
+ * too many states (it does for none of the grammars grove has), only the states that reduce are split, by the danger found in them
  * (`is_lalr`: exact but for a lookahead that was merged further back). */
 pub Table build(GRV_lang.Lang lang) {
     Table table = Table(lang);
@@ -1205,7 +1327,8 @@ pub Table build(GRV_lang.Lang lang) {
             return table;
         }
     }
-    Gen gen = new_gen(lang, table, width);
+    GRV_tokens.Conflicts conflicts = GRV_tokens.find_conflicts(GRV_tokens.make(lang));
+    Gen gen = new_gen(lang, table, conflicts);
     gen.compute_first();
     gen.build_lr1();
     gen.find_danger();
@@ -1227,7 +1350,7 @@ pub Table build(GRV_lang.Lang lang) {
         gen.table = table;
     }
     gen.build_actions();
-    merge_compatible(table, gen.core_of);
+    merge_compatible(table, gen.core_of, conflicts);
     record_forks(table);
     return table;
 }

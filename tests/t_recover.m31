@@ -56,6 +56,17 @@ match (lexer_of("tests/data/json/grammar.json")) {
         check.ok("a missing comma is an error", comma.has_errors());
         check.ok("and the pairs around it survive", comma.sexp().contains("(pair") && comma.sexp().contains("(array"));
         check.ok("valid text has no error", !GRV_glr.parse(lexer, source).has_errors());
+        // garbage: every skipped token goes into the one ERROR that is there, which is not copied for it
+        GRV_tree.Tree garbage = GRV_glr.parse(lexer, "[1" + " @".repeat(4000) + ", 2]");
+        check.ok("garbage inside an array costs a few nodes a token", garbage.arena_size() < 20000 && garbage.kids.size() < 60000);
+        check.ok("and the array goes on after it", garbage.sexp().contains("(number\t8004-8005)"));
+        check.ok("garbage before the first token leaves the rest whole", GRV_glr.parse(lexer, "@@ [1, 2]").sexp().contains("(array\t3-9"));
+        // a parse that makes too many nodes is broken off with one ERROR for the rest
+        GRV_glr.Parser broken_off = GRV_glr.begin(lexer, source, Option<GRV_tree.Tree>.None);
+        broken_off.node_limit = 100;
+        broken_off.has_finished_after(9223372036854775807);
+        check.ok("a parse over its limit ends in an error", broken_off.tree.has_errors() && broken_off.tree.arena_size() < 200);
+        check.eq_int("that covers the text", broken_off.tree.total(broken_off.tree.root), source.size());
         // fuzz: pseudo-random text over the characters of JSON and a few others
         str alphabet = "{}[]:,\" \n0123456789abe.-\\u/*#@";
         int state = 12345;
@@ -108,6 +119,9 @@ match (lexer_of("tests/data/c/grammar.json")) {
         check.eq_int("fuzz (c): every parse finished with a root", finished, 150);
         GRV_tree.Tree broken = GRV_glr.parse(lexer, "int main() {\n    int x = ;\n    return x;\n}\nint y;\n");
         check.ok("a bad initialiser is an error", broken.has_errors());
+        // a token the state does not know is read as what it is elsewhere, which leads out of the open parenthesis
+        GRV_tree.Tree open = GRV_glr.parse(lexer, "int f() {\n    g((1;\n    x = 2;\n}\nint y;\n");
+        check.ok("an open parenthesis ends with its statement", open.sexp().contains("(assignment_expression") && open.sexp().contains("(declaration\t"));
         check.ok("and the declaration after it survives", broken.sexp().contains("declarator: (identifier\t"));
     }
 }
@@ -134,6 +148,9 @@ match (lexer_of("tests/data/lua/grammar.json")) {
             }
         }
         check.eq_int("fuzz (lua): every parse finished with a root", finished, 150);
+        GRV_tree.Tree remarks = GRV_glr.parse(lexer, "-- one\n".repeat(50));
+        check.ok("comments are no error", !remarks.has_errors());
+        check.ok("and nothing after a comment is read to end it", remarks.lookahead[remarks.kids[remarks.kid_at[remarks.root]]] <= 1);
         check.ok("an unclosed long string is an error", GRV_glr.parse(lexer, "local s = [==[ never closed\nx = 1\n").has_errors());
     }
 }

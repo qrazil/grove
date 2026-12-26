@@ -3,13 +3,14 @@
  * commit 0d9a8099c963ed53e183425c1b47fa2622c8eaf7, MIT licence, Copyright (c) 2023 ObserverOfTime),
  * rewritten.
  *
- * The state is the stack of open element names, saved as the names joined by newlines: an end tag is
+ * The state is the stack of open element names (GRV_scan_tags): an end tag is
  * only one if it closes the innermost element. The rest needs no state: processing instructions (a target
  * other than `xml`, and content that must be followed by a newline, as in the original), comments, character
  * data and CDATA, which end at a sequence of characters. */
 
 import core.GRV_scan;
 import core.GRV_scan_chars;
+import core.GRV_scan_tags;
 
 const int PI_TARGET = 0;
 const int PI_CONTENT = 1;
@@ -24,7 +25,7 @@ const int SELF_CLOSING_TAG_DELIMITER = 10;
 
 pub type XmlScanner {
     // the names of the open elements, innermost last
-    List<str> tags = [];
+    GRV_scan_tags.TagStack tags = GRV_scan_tags.TagStack();
 }
 
 pub int XmlScanner.scan(GRV_scan.ScanLexer lexer, List<bool> valid) {
@@ -58,9 +59,7 @@ pub int XmlScanner.scan(GRV_scan.ScanLexer lexer, List<bool> valid) {
             if (!did_take(lexer, 62)) {
                 return -1;
             }
-            if (tags.size() > 0) {
-                tags.pop();
-            }
+            tags.pop();
             return SELF_CLOSING_TAG_DELIMITER;
         }
     } else if (code != 0) {
@@ -72,7 +71,7 @@ pub int XmlScanner.scan(GRV_scan.ScanLexer lexer, List<bool> valid) {
             }
         } else if (valid[END_TAG_NAME]) {
             str name = scan_name(lexer);
-            if (name != "" && tags.size() > 0 && tags[tags.size() - 1] == name) {
+            if (name != "" && tags.innermost() == name) {
                 tags.pop();
                 return END_TAG_NAME;
             }
@@ -82,14 +81,11 @@ pub int XmlScanner.scan(GRV_scan.ScanLexer lexer, List<bool> valid) {
 }
 
 pub bytes XmlScanner.save() {
-    return tags.join("\n").to_bytes();
+    return tags.save();
 }
 
 pub void XmlScanner.restore(bytes state) {
-    tags = [];
-    if (state.size() > 0) {
-        tags = state.utf8().or("").split("\n");
-    }
+    tags.restore(state);
 }
 
 bool is_name_start(int code) {

@@ -30,7 +30,8 @@ import timer;
 
 /// the version of grove whose tables a file holds; tests check it against `deps`
 pub const str GROVE_VERSION = "0.8.0";
-const int FORMAT = 1;
+// to be raised when the tables of the same grammar change within a version
+const int FORMAT = 2;
 const int MODULUS = 1000000007;
 
 /// A hash of the text of a grammar.json: two polynomial hashes, written in hex.
@@ -129,116 +130,135 @@ pub str encode(GRV_lr.Table table, str hash) {
     return lines.join("\n") + "\n";
 }
 
-// the numbers of a `name N v v ...` line, or None
-Option<List<int>> numbers(str line, str name) {
-    List<str> parts = line.split(" ");
-    if (parts.size() < 2 || parts[0] != name) {
-        return Option<List<int>>.None;
+/* Reads the file front to back without cutting it into strings: a table of 4 MB is loaded while the editor waits.
+ * The first thing that is not as `encode` writes it sets `is_bad`. */
+type Reader {
+    str text;
+    int position = 0;
+    bool is_bad = false;
+}
+
+void Reader.expect(str wanted) {
+    for (int index in 0 .. wanted.size()) {
+        if (position >= text.size() || text.byte_at(position) != wanted.byte_at(index)) {
+            is_bad = true;
+            return;
+        }
+        position = position + 1;
     }
-    int count = parts[1].parse_int().or(-1);
-    if (count < 0 || parts.size() != count + 2) {
-        return Option<List<int>>.None;
+}
+
+// a blank and a number
+int Reader.number() {
+    expect(" ");
+    int value = 0;
+    int from = position;
+    while (position < text.size()) {
+        int code = text.byte_at(position);
+        if (code < 48 || code > 57) {
+            break;
+        }
+        value = value * 10 + code - 48;
+        position = position + 1;
     }
-    List<int> out = [];
-    for (int index in 2 .. parts.size()) {
-        match (parts[index].parse_int()) {
-            case Some(int value): {
-                out.push(value);
+    is_bad = is_bad || position == from || position - from > 18;
+    return value;
+}
+
+/** A cache file being read, some thousand numbers at a time: a table of 4 MB takes longer than an editor may stand
+ * still. After `did_step` has returned true `table` is the result, or None if the text is not a table of this grove
+ * for this grammar. */
+pub type Decoder {
+    pub Option<GRV_lr.Table> table = Option<GRV_lr.Table>.None;
+    Reader reader;
+    GRV_lr.Table made;
+    int sum;
+    // the list being read, how many of its numbers are still to come, and its place in the file
+    List<int> list = [];
+    int left = 0;
+    int number_of_list = 0;
+    int set_count = 0;
+}
+
+void Decoder.begin_list(str name) {
+    reader.expect(name);
+    list = [];
+    left = reader.number();
+}
+
+// the list just read goes where it belongs, and the next one begins; false if it was the last
+bool Decoder.has_next_list() {
+    reader.expect("\n");
+    number_of_list = number_of_list + 1;
+    if (number_of_list == 1) {
+        made.state_off = list;
+        begin_list("entries");
+        return true;
+    }
+    if (number_of_list == 2) {
+        made.entries = list;
+        begin_list("valid_id");
+        return true;
+    }
+    if (number_of_list == 3) {
+        made.valid_id = list;
+        reader.expect("sets");
+        set_count = reader.number();
+        reader.expect("\n");
+    } else {
+        made.valid_sets.push(list);
+    }
+    if (made.valid_sets.size() == set_count) {
+        return false;
+    }
+    begin_list("set");
+    return true;
+}
+
+/// Read about `limit` numbers; true when there is nothing more to read.
+pub bool Decoder.did_step(int limit) {
+    int count = 0;
+    while (!reader.is_bad && count < limit) {
+        count = count + 1;
+        if (left > 0) {
+            list.push(reader.number());
+            left = left - 1;
+        } else if (!has_next_list()) {
+            bool is_whole = made.width > 0 && made.state_off.size() > 1 && made.state_off[made.state_off.size() - 1] == made.entries.size();
+            if (!reader.is_bad && is_whole && checksum_of(made) == sum) {
+                table = Option<GRV_lr.Table>.Some(made);
             }
-            case None: {
-                return Option<List<int>>.None;
-            }
+            return true;
         }
     }
-    return Option<List<int>>.Some(out);
+    return reader.is_bad;
+}
+
+/// Begin to read `text`, the cache file of `lang`.
+pub Decoder begin_decode(str text, GRV_lang.Lang lang, str hash) {
+    Reader reader = Reader(text);
+    reader.expect("grove-table " + str(FORMAT) + "\nversion " + GROVE_VERSION + "\nhash " + hash + "\nshape");
+    GRV_lr.Table made = GRV_lr.Table(lang);
+    bool is_same_shape = reader.number() == lang.term_count && reader.number() == lang.prod_lhs.size();
+    reader.is_bad = reader.is_bad || !is_same_shape;
+    made.width = reader.number();
+    made.forks = reader.number();
+    made.repeat_ties = reader.number();
+    made.resolved = reader.number();
+    made.is_lalr = reader.number() == 1;
+    reader.expect("\nsum");
+    Decoder decoder = Decoder(reader, made, reader.number());
+    reader.expect("\n");
+    decoder.begin_list("state_off");
+    return decoder;
 }
 
 /// The table `text` holds for `lang`, or None if it is not a table of this grove for this grammar.
 pub Option<GRV_lr.Table> decode(str text, GRV_lang.Lang lang, str hash) {
-    Option<GRV_lr.Table> miss = Option<GRV_lr.Table>.None;
-    List<str> lines = text.split("\n");
-    if (lines.size() < 10 || lines[0] != "grove-table " + str(FORMAT) || lines[1] != "version " + GROVE_VERSION || lines[2] != "hash " + hash) {
-        return miss;
+    Decoder decoder = begin_decode(text, lang, hash);
+    while (!decoder.did_step(1000000)) {
     }
-    List<str> shape = lines[3].split(" ");
-    if (shape.size() != 8 || shape[0] != "shape") {
-        return miss;
-    }
-    List<int> head = [];
-    for (int index in 1 .. shape.size()) {
-        head.push(shape[index].parse_int().or(-1));
-    }
-    if (head[0] != lang.term_count || head[1] != lang.prod_lhs.size() || head[2] < 1) {
-        return miss;
-    }
-    List<str> sum_line = lines[4].split(" ");
-    if (sum_line.size() != 2 || sum_line[0] != "sum") {
-        return miss;
-    }
-    Pieces parts = Pieces();
-    match (numbers(lines[5], "state_off")) {
-        case Some(List<int> values): {
-            parts.state_off = values;
-        }
-        case None: {
-            return miss;
-        }
-    }
-    match (numbers(lines[6], "entries")) {
-        case Some(List<int> values): {
-            parts.entries = values;
-        }
-        case None: {
-            return miss;
-        }
-    }
-    match (numbers(lines[7], "valid_id")) {
-        case Some(List<int> values): {
-            parts.valid_id = values;
-        }
-        case None: {
-            return miss;
-        }
-    }
-    List<str> sets_line = lines[8].split(" ");
-    if (sets_line.size() != 2 || sets_line[0] != "sets") {
-        return miss;
-    }
-    int set_count = sets_line[1].parse_int().or(-1);
-    if (set_count < 0 || lines.size() < 9 + set_count) {
-        return miss;
-    }
-    List<List<int>> sets = [];
-    for (int index in 0 .. set_count) {
-        match (numbers(lines[9 + index], "set")) {
-            case Some(List<int> values): {
-                sets.push(values);
-            }
-            case None: {
-                return miss;
-            }
-        }
-    }
-    GRV_lr.Table table = GRV_lr.Table(lang);
-    table.width = head[2];
-    table.forks = head[3];
-    table.repeat_ties = head[4];
-    table.resolved = head[5];
-    table.is_lalr = head[6] == 1;
-    table.state_off = parts.state_off;
-    table.entries = parts.entries;
-    table.valid_id = parts.valid_id;
-    table.valid_sets = sets;
-    if (table.state_off.size() < 2 || table.state_off[table.state_off.size() - 1] != table.entries.size() || checksum_of(table) != sum_line[1].parse_int().or(-1)) {
-        return miss;
-    }
-    return Option<GRV_lr.Table>.Some(table);
-}
-
-type Pieces {
-    List<int> state_off = [];
-    List<int> entries = [];
-    List<int> valid_id = [];
+    return decoder.table;
 }
 
 /// Write the table of grammar `hash` into `directory`, atomically. False if the directory is unusable.
@@ -278,19 +298,33 @@ pub bool did_store(GRV_lr.Table table, str directory, str hash) {
     }
 }
 
-/// The cached table of the grammar with text `grammar_text`, if `directory` has a valid one.
-pub Option<GRV_lr.Table> load(GRV_lang.Lang lang, str grammar_text, str directory) {
-    Option<GRV_lr.Table> miss = Option<GRV_lr.Table>.None;
+/// Begin to read the cache file of the grammar with text `grammar_text`, if `directory` has one.
+pub Option<Decoder> begin_load(GRV_lang.Lang lang, str grammar_text, str directory) {
+    Option<Decoder> miss = Option<Decoder>.None;
     if (directory == "") {
         return miss;
     }
     str hash = grammar_hash(grammar_text);
     match (io.read(path_for(directory, hash))) {
         case Ok(str text): {
-            return decode(text, lang, hash);
+            return Option<Decoder>.Some(begin_decode(text, lang, hash));
         }
         case Err(_): {
             return miss;
+        }
+    }
+}
+
+/// The cached table of the grammar with text `grammar_text`, if `directory` has a valid one.
+pub Option<GRV_lr.Table> load(GRV_lang.Lang lang, str grammar_text, str directory) {
+    match (begin_load(lang, grammar_text, directory)) {
+        case Some(Decoder decoder): {
+            while (!decoder.did_step(1000000)) {
+            }
+            return decoder.table;
+        }
+        case None: {
+            return Option<GRV_lr.Table>.None;
         }
     }
 }
@@ -304,9 +338,14 @@ pub GRV_lr.Table build_cached(GRV_lang.Lang lang, str grammar_text, str director
             return table;
         }
         case None: {
-            GRV_lr.Table built = GRV_lr.build(lang);
-            did_store(built, directory, grammar_hash(grammar_text));
-            return built;
+            return build_and_store(lang, grammar_text, directory);
         }
     }
+}
+
+/// The tables of `lang`, built, and written to the cache.
+pub GRV_lr.Table build_and_store(GRV_lang.Lang lang, str grammar_text, str directory) {
+    GRV_lr.Table built = GRV_lr.build(lang);
+    did_store(built, directory, grammar_hash(grammar_text));
+    return built;
 }

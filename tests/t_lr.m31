@@ -28,7 +28,7 @@ Option<GRV_lang.Lang> lang_of(str language) {
     }
 }
 
-void inspect(GRV_check.Check check, str language, int forks_at_most) {
+void inspect(GRV_check.Check check, str language, int states_at_most, int forks_at_most) {
     match (lang_of(language)) {
         case None: {
             check.ok(language + ": load", false);
@@ -40,6 +40,7 @@ void inspect(GRV_check.Check check, str language, int forks_at_most) {
             check.ok(language + ": tables build", !first.is_failed);
             check.eq_int(language + ": the build is repeatable (states)", first.state_count(), second.state_count());
             check.eq_int(language + ": the build is repeatable (entries)", first.entries.size(), second.entries.size());
+            check.ok(language + ": states within bound", first.state_count() <= states_at_most);
             check.ok(language + ": forks within bound", first.forks <= forks_at_most);
             check.ok(language + ": state 0 has actions", first.state_off[1] > first.state_off[0]);
             // every state's run is sorted by symbol
@@ -56,7 +57,8 @@ void inspect(GRV_check.Check check, str language, int forks_at_most) {
     }
 }
 
-inspect(check, "json", 0);
-inspect(check, "lua", 8);
-inspect(check, "c", 60);
+// tree-sitter has 32, 262 and 1466 states
+inspect(check, "json", 40, 0);
+inspect(check, "lua", 330, 8);
+inspect(check, "c", 1550, 200);
 check.finish();

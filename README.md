@@ -69,6 +69,7 @@ parse, edit, highlights, objects, folds, indent, injections, selection.
 | `GRV_lang` | rules to symbols and productions: flattening, repeats, inline, fields, aliases, precedence |
 | `GRV_lr` | LR(1) tables with safe state merging, precedence resolution, GLR forks |
 | `GRV_regex`, `GRV_lexer` | lexical rules to a code-point NFA and lazily built DFAs per set of valid terminals |
+| `GRV_tokens` | all terminals as one NFA, and which of them change what is read when they become valid together |
 | `GRV_glr`, `GRV_tree`, `GRV_edit` | the parser (graph-structured stack, resumable, incremental, recovering), the immutable tree and its dump, edits |
 | `GRV_med` | the editor seam: `MED_ts`-shaped backend with a tick budget and a version per document |
 | `GRV_cache` | the versioned on-disk cache of LR tables |

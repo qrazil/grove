@@ -12,6 +12,7 @@
 
 import core.GRV_scan;
 import core.GRV_scan_chars;
+import core.GRV_scan_tags;
 
 const int START_TAG_NAME = 0;
 const int SCRIPT_START_TAG_NAME = 1;
@@ -28,7 +29,7 @@ const str NOT_IN_PARAGRAPH = " ADDRESS ARTICLE ASIDE BLOCKQUOTE DETAILS DIV DL F
 
 pub type HtmlScanner {
     // the open elements, innermost last
-    List<str> tags = [];
+    GRV_scan_tags.TagStack tags = GRV_scan_tags.TagStack();
 }
 
 pub int HtmlScanner.scan(GRV_scan.ScanLexer lexer, List<bool> valid) {
@@ -69,12 +70,12 @@ pub int HtmlScanner.scan(GRV_scan.ScanLexer lexer, List<bool> valid) {
 }
 
 int HtmlScanner.scan_raw_text(GRV_scan.ScanLexer lexer) {
-    if (tags.size() == 0) {
+    if (tags.innermost() == "") {
         return -1;
     }
     lexer.mark_end();
     str closer = "</STYLE";
-    if (tags[tags.size() - 1] == "SCRIPT") {
+    if (tags.innermost() == "SCRIPT") {
         closer = "</SCRIPT";
     }
     int matched = 0;
@@ -95,10 +96,7 @@ int HtmlScanner.scan_raw_text(GRV_scan.ScanLexer lexer) {
 }
 
 int HtmlScanner.scan_implicit_end_tag(GRV_scan.ScanLexer lexer) {
-    str parent = "";
-    if (tags.size() > 0) {
-        parent = tags[tags.size() - 1];
-    }
+    str parent = tags.innermost();
     bool is_closing = lexer.lookahead() == 47;
     if (is_closing) {
         lexer.advance(false);
@@ -115,7 +113,7 @@ int HtmlScanner.scan_implicit_end_tag(GRV_scan.ScanLexer lexer) {
             return -1;
         }
         // the end tag of an element further out: what is open inside it ends here
-        for (str open in tags) {
+        for (str open in tags.open()) {
             if (open == name || (!is_known(open) && !is_known(name))) {
                 tags.pop();
                 return IMPLICIT_END_TAG;
@@ -148,7 +146,7 @@ int HtmlScanner.scan_end_tag_name(GRV_scan.ScanLexer lexer) {
     if (name == "") {
         return -1;
     }
-    if (tags.size() > 0 && tags[tags.size() - 1] == name) {
+    if (tags.innermost() == name) {
         tags.pop();
         return END_TAG_NAME;
     }
@@ -161,21 +159,16 @@ int HtmlScanner.scan_self_closing(GRV_scan.ScanLexer lexer) {
         return -1;
     }
     lexer.advance(false);
-    if (tags.size() > 0) {
-        tags.pop();
-    }
+    tags.pop();
     return SELF_CLOSING_TAG_DELIMITER;
 }
 
 pub bytes HtmlScanner.save() {
-    return tags.join("\n").to_bytes();
+    return tags.save();
 }
 
 pub void HtmlScanner.restore(bytes state) {
-    tags = [];
-    if (state.size() > 0) {
-        tags = state.utf8().or("").split("\n");
-    }
+    tags.restore(state);
 }
 
 bool is_in(str names, str name) {

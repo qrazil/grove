@@ -24,6 +24,18 @@ str read_or_empty(str path) {
     }
 }
 
+// `before` + `old` + `after`, then `old` becomes `added` and `old` again: the tree of a fresh parse each time
+void replay(GRV_check.Check check, str name, GRV_lexer.Lexer lexer, str before, str old, str added, str after) {
+    int place = before.size();
+    GRV_tree.Tree tree = GRV_glr.parse(lexer, before + old + after);
+    GRV_edit.apply(tree, place, place + old.size(), place + added.size());
+    tree = GRV_glr.reparse(lexer, before + added + after, tree);
+    check.eq_str(name, tree.full(), GRV_glr.parse(lexer, before + added + after).full());
+    GRV_edit.apply(tree, place, place + added.size(), place + old.size());
+    tree = GRV_glr.reparse(lexer, before + old + after, tree);
+    check.eq_str(name + ", undone", tree.full(), GRV_glr.parse(lexer, before + old + after).full());
+}
+
 // type `added` before the first `anchor` of the fixture `path`
 void type_into(GRV_check.Check check, str language, str path, str anchor, str added) {
     match (GRV_grammar.load(read_or_empty("tests/data/" + language + "/grammar.json"))) {
@@ -59,6 +71,15 @@ void type_into(GRV_check.Check check, str language, str path, str anchor, str ad
             }
             check.ok(language + ": the finished text has no error", !tree.has_errors());
             check.eq_int(language + ": texts whose incremental tree differs", differing, 0);
+            if (language == "javascript") {
+                // `(s,t){` stays, but what it is part of becomes something else: a node counts only in the state it was made in
+                replay(check, "a method becomes a class field's value", lexer, "s", "", "=", "{\na:{s:{}},e(t){//\n{\"\"(){if((s)){({})}}}}}");
+            }
+            if (language == "typescript") {
+                // the reading with `>>` is ahead for a while; the one with type arguments came first and stays first
+                GRV_tree.Tree call = GRV_glr.parse(lexer, "const a = f<Set<string>>(new Set());\n");
+                check.ok("type arguments that end in >>", call.sexp().contains("(call_expression\t10-35"));
+            }
             check.ok(language + ": fewer tokens read than from scratch", lexed < lexed_fresh);
         }
     }

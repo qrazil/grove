@@ -31,6 +31,10 @@ check.eq_int("then the outer one can end", run(scanner, "a:b>", [8])[0], 8);
 check.eq_int("nothing is open now", scanner.save().size(), 0);
 scanner.restore(saved);
 check.eq_int("a restored scanner knows what is open", run(scanner, "c>", [8])[0], 8);
+for (int level in 0 .. 2000) {
+    run(scanner, "deep>", [7]);
+}
+check.ok("a state does not grow with the depth", scanner.save().size() < 8);
 check.eq_int("character data ends at a tag", run(scanner, "a ] b<c>", [3])[2], 5);
 check.eq_int("CDATA ends at ]]>", run(scanner, "a]] ]>b]]>", [4])[2], 7);
 check.eq_int("xml is not a target", run(scanner, "xml version", [0])[0], -1);

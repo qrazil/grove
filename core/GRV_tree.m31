@@ -47,6 +47,9 @@ pub type Tree {
      * `scan_in` state, and leaves it in `scan_out`. */
     pub List<int> scan_in = [];
     pub List<int> scan_out = [];
+    /* The parse state before the first token of the node (that of the entry under it on the stack): an old node may
+     * be reused only in that state, everything inside it was read in states that follow from it. */
+    pub List<int> state_in = [];
     pub List<bytes> scan_states = [];
     Map<str, int> scan_ids = {};
 }
@@ -100,6 +103,7 @@ pub int Tree.add_token(int symbol, int token_padding, int token_size, int token_
     repeat_depth.push(0);
     scan_in.push(0);
     scan_out.push(0);
+    state_in.push(-1);
     return node_symbol.size() - 1;
 }
 
@@ -159,12 +163,13 @@ int Tree.build(int symbol, int prod, List<int> children, int node_flags, int red
     }
     int first_padding = 0;
     int whole = 0;
-    int last_window = 0;
+    // how far past the end of the last child any child's shape depended on
+    int window = 0;
     int all_flags = node_flags;
     bool is_open = false;
     for (int child in children) {
         whole = whole + padding[child] + size[child];
-        last_window = lookahead[child];
+        window = max_of(window - padding[child] - size[child], lookahead[child]);
         if (has_flag(child, FLAG_ERROR) || has_flag(child, FLAG_HAS_ERROR)) {
             if (!has_flag_in(all_flags, FLAG_HAS_ERROR)) {
                 all_flags = all_flags + FLAG_HAS_ERROR;
@@ -189,14 +194,10 @@ int Tree.build(int symbol, int prod, List<int> children, int node_flags, int red
             all_flags = all_flags + FLAG_FRAGILE;
         }
     }
-    int window = last_window;
-    if (reduce_lookahead > window) {
-        window = reduce_lookahead;
-    }
     node_symbol.push(symbol);
     padding.push(first_padding);
     size.push(whole - first_padding);
-    lookahead.push(window);
+    lookahead.push(max_of(window, reduce_lookahead));
     production.push(prod);
     flags.push(all_flags);
     kid_at.push(kids.size());
@@ -205,14 +206,43 @@ int Tree.build(int symbol, int prod, List<int> children, int node_flags, int red
     if (children.size() > 0) {
         scan_in.push(scan_in[children[0]]);
         scan_out.push(scan_out[children[children.size() - 1]]);
+        state_in.push(state_in[children[0]]);
     } else {
         scan_in.push(0);
         scan_out.push(0);
+        state_in.push(-1);
     }
     for (int child in children) {
         kids.push(child);
     }
     return node_symbol.size() - 1;
+}
+
+/** `node` does not depend on what is around it though its first or last child does: it covers all of the text that was
+ * read in several ways, and `reach` bytes past its end. */
+pub void Tree.settle(int node, int reach) {
+    if (has_flag(node, FLAG_FRAGILE)) {
+        flags[node] = flags[node] - FLAG_FRAGILE;
+        lookahead[node] = max_of(lookahead[node], reach);
+    }
+}
+
+/** Add `child` at the end of `node`, a node with children that no root and no other node holds yet (an ERROR that
+ * recovery is still filling). The children move to the end of the child list if others came after them, so a run
+ * of calls costs one push each. */
+pub void Tree.grow(int node, int child) {
+    if (kid_at[node] + kid_count[node] != kids.size()) {
+        int moved = kids.size();
+        for (int index in 0 .. kid_count[node]) {
+            kids.push(kids[kid_at[node] + index]);
+        }
+        kid_at[node] = moved;
+    }
+    kids.push(child);
+    kid_count[node] = kid_count[node] + 1;
+    size[node] = size[node] + total(child);
+    lookahead[node] = lookahead[child];
+    scan_out[node] = scan_out[child];
 }
 
 /** A node exactly as given, without the balancing or the derivations of add_node:
@@ -230,9 +260,11 @@ pub int Tree.add_raw(int symbol, int prod, List<int> children, int node_padding,
     if (children.size() > 0) {
         scan_in.push(scan_in[children[0]]);
         scan_out.push(scan_out[children[children.size() - 1]]);
+        state_in.push(state_in[children[0]]);
     } else {
         scan_in.push(0);
         scan_out.push(0);
+        state_in.push(-1);
     }
     for (int child in children) {
         kids.push(child);
@@ -267,6 +299,9 @@ void Tree.emit(int parent, int parent_start, int depth, int inherited, List<str>
         int use_field = inherited;
         if (field >= 0) {
             use_field = field;
+        } else if (has_flag(kid, FLAG_EXTRA)) {
+            // as in ts_tree_cursor_current_field_id: a comment among the nodes of a field is not part of it
+            use_field = -1;
         }
         bool is_visible = language.is_visible(node_symbol[kid]);
         bool is_named = language.is_named(node_symbol[kid]);
@@ -348,37 +383,13 @@ pub int Tree.arena_size() {
     return node_symbol.size();
 }
 
-int Tree.copy_into(Tree fresh, int node) {
-    List<int> copied = [];
-    for (int child in children(node)) {
-        copied.push(copy_into(fresh, child));
-    }
-    fresh.node_symbol.push(node_symbol[node]);
-    fresh.padding.push(padding[node]);
-    fresh.size.push(size[node]);
-    fresh.lookahead.push(lookahead[node]);
-    fresh.production.push(production[node]);
-    fresh.flags.push(flags[node]);
-    fresh.kid_at.push(fresh.kids.size());
-    fresh.kid_count.push(copied.size());
-    fresh.repeat_depth.push(repeat_depth[node]);
-    fresh.scan_in.push(scan_in[node]);
-    fresh.scan_out.push(scan_out[node]);
-    for (int child in copied) {
-        fresh.kids.push(child);
-    }
-    return fresh.node_symbol.size() - 1;
-}
-
 /** A new tree holding only what is reachable from the root of this one, in the same
  * shape: the way a long editing session gives back the nodes its old versions held. */
 pub Tree Tree.compact() {
-    Tree fresh = Tree(lang);
-    fresh.text_size = text_size;
-    fresh.scan_states = scan_states;
-    fresh.scan_ids = scan_ids;
-    fresh.root = copy_into(fresh, root);
-    return fresh;
+    Compactor compactor = begin_compact();
+    while (!compactor.did_step(1000000)) {
+    }
+    return compactor.fresh;
 }
 
 pub Compactor Tree.begin_compact() {
@@ -431,6 +442,7 @@ pub bool Compactor.did_step(int units) {
             fresh.repeat_depth.push(source.repeat_depth[node]);
             fresh.scan_in.push(source.scan_in[node]);
             fresh.scan_out.push(source.scan_out[node]);
+            fresh.state_in.push(source.state_in[node]);
             for (int child in made) {
                 fresh.kids.push(child);
             }

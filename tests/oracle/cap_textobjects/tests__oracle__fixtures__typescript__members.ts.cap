@@ -1,0 +1,26 @@
+@@ typescript tests/oracle/fixtures/typescript/members.ts
+class.outer 0 0 0 21
+parameter.inner 0 14 0 18
+parameter.outer 0 14 0 18
+class.outer 1 0 1 20
+parameter.inner 1 14 1 18
+parameter.outer 1 14 1 18
+class.outer 2 0 2 29
+parameter.inner 2 14 2 18
+class.outer 3 0 3 25
+parameter.inner 3 11 3 15
+parameter.inner 3 17 3 22
+class.outer 4 0 4 25
+number.inner 4 14 4 15
+function.outer 4 17 4 23
+block.outer 4 17 4 23
+block.inner 4 21 4 23
+parameter.outer 0 14 0 19
+class.inner 0 14 0 19
+class.inner 1 14 1 18
+parameter.outer 2 14 2 19
+class.inner 2 14 2 27
+parameter.outer 3 11 3 16
+parameter.outer 3 15 3 22
+class.inner 3 11 3 22
+class.inner 4 10 4 23

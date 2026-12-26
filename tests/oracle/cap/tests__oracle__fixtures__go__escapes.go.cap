@@ -1,0 +1,15 @@
+@@ go tests/oracle/fixtures/go/escapes.go
+keyword.import 0 0 0 7
+module 0 8 0 9
+keyword 2 0 2 3
+variable 2 4 2 5
+operator 2 6 2 7
+string 2 8 2 24
+spell 2 8 2 24
+string.escape 2 9 2 13
+string.escape 2 15 2 21
+string.escape 2 21 2 23
+keyword 3 0 3 3
+variable 3 4 3 5
+operator 3 6 3 7
+string 3 8 3 14

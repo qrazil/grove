@@ -1,0 +1,3 @@
+@@ go tests/oracle/fixtures/go/escapes.go
+fold 2 0 2 24
+fold 3 0 3 14

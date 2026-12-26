@@ -51,6 +51,10 @@ void exercise(GRV_check.Check check, str language, str source, int place, int re
 str fixture = read_or_empty("tests/oracle/fixtures/markdown/quotes.md") + "\n" + read_or_empty("tests/oracle/fixtures/markdown/tables.md") + "\n";
 str blocks = fixture.repeat(6);
 exercise(check, "markdown", blocks, blocks.size() / 2, 0, "x", true);
+// the next item of a list is ready for reuse only after the empty token that ends the one before
+exercise(check, "markdown", "- item text here\n".repeat(60), 17 * 30 + 4, 0, "x", true);
+// link definitions are read as paragraphs too; a section of them is one node again once that is settled
+exercise(check, "markdown", "# one\n\n- a\n\n[#1]: http://a/b\n[#2]: http://a/c\n\n".repeat(12), 4, 0, "x", true);
 str line = "Some *emphasis*, `code` and a [link](x.md) with **strong** text; ";
 exercise(check, "markdown_inline", line.repeat(12), line.size() * 6 + 3, 0, "y", false);
 check.finish();

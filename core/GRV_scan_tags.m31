@@ -1,0 +1,63 @@
+/* The open elements of an HTML or XML text, for their scanners.
+ *
+ * The scanner's state is saved after every token and put back before the next one, so a state must not cost the
+ * depth of the nesting: every stack of names seen is an entry (a name and the entry under it) that is made once and
+ * never changes, and a state is the number of the entry on top. The numbers mean something only to the scanner that
+ * gave them, as the numbers of parse states do to their table. */
+
+pub type TagStack {
+    // the entry on top, 0 when nothing is open
+    pub int top = 0;
+    List<str> name = [""];
+    List<int> under = [0];
+    Map<str, int> known = {};
+}
+
+pub void TagStack.push(str tag) {
+    str key = str(top) + " " + tag;
+    int entry = known.get(key).or(-1);
+    if (entry < 0) {
+        entry = name.size();
+        name.push(tag);
+        under.push(top);
+        known.set(key, entry);
+    }
+    top = entry;
+}
+
+pub void TagStack.pop() {
+    top = under[top];
+}
+
+/// The innermost open element, "" if there is none.
+pub str TagStack.innermost() {
+    return name[top];
+}
+
+/// The names of the open elements, innermost first.
+pub List<str> TagStack.open() {
+    List<str> out = [];
+    int entry = top;
+    while (entry > 0) {
+        out.push(name[entry]);
+        entry = under[entry];
+    }
+    return out;
+}
+
+pub bytes TagStack.save() {
+    bytes out = [];
+    int rest = top;
+    while (rest > 0) {
+        out.push(rest % 256);
+        rest = rest / 256;
+    }
+    return out;
+}
+
+pub void TagStack.restore(bytes state) {
+    top = 0;
+    for (int index in 0 .. state.size()) {
+        top = top * 256 + state[state.size() - 1 - index];
+    }
+}

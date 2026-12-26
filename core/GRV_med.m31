@@ -9,9 +9,9 @@
  *
  * - `parse` and `edit` only record the new text (and move the old tree over the edit); they never parse
  *   and never touch a table. They are O(size of the text) for the join of the lines and the line table.
- * - `did_tick(budget_us)` is the only place that works: it loads tables (from the cache, SPEC 19.4; a
- *   cold build of a big grammar is one unit of work that cannot be sliced, which is why the editor
- *   starts it in the background on first open), parses and reparses documents in turn, each for what is
+ * - `did_tick(budget_us)` is the only place that works: it loads tables (from the cache, SPEC 19.4, in
+ *   steps; a cold build of a big grammar is one unit of work that cannot be sliced, which is why the
+ *   editor starts it in the background on first open), parses and reparses documents in turn, each for what is
  *   left of the budget, and returns true when some document finished a parse, so the screen should be
  *   drawn again. A call runs at least one parser round per pending document it reaches, so a budget of
  *   0 still makes progress.
@@ -45,6 +45,8 @@ import core.GRV_tree;
 import timer;
 
 const int UNITS_PER_STEP = 256;
+// of a table read from the cache: about a millisecond
+const int NUMBERS_PER_STEP = 16384;
 
 const Map<str, str> LANGUAGE_ALIASES = {
     "js": "javascript", "mjs": "javascript", "cjs": "javascript", "jsx": "javascript", "node": "javascript",
@@ -90,6 +92,10 @@ type Language {
     str name;
     str grammar_text;
     str highlights_text;
+    // what `did_make_ready` has made so far
+    Option<GRV_grammar.Grammar> grammar = Option<GRV_grammar.Grammar>.None;
+    Option<GRV_lang.Lang> lang = Option<GRV_lang.Lang>.None;
+    Option<GRV_cache.Decoder> decoder = Option<GRV_cache.Decoder>.None;
     bool is_ready = false;
     bool is_failed = false;
     str error_text = "";
@@ -324,39 +330,88 @@ pub void Backend.close(int document) {
     queue = kept;
 }
 
-// load the tables and the query of a language (the one step of did_tick that is not sliced)
-void Backend.make_ready(Language language) {
-    match (GRV_grammar.load(language.grammar_text)) {
-        case Err(str reason): {
-            language.is_failed = true;
-            language.error_text = reason;
-        }
-        case Ok(GRV_grammar.Grammar grammar): {
-            GRV_lang.Lang lang = GRV_lang.build(grammar);
-            GRV_lr.Table table = GRV_cache.build_cached(lang, language.grammar_text, cache_directory);
-            if (table.is_failed) {
-                language.is_failed = true;
-                language.error_text = table.error_text;
-                return;
-            }
-            language.lexer = Option<GRV_lexer.Lexer>.Some(GRV_lexer.make(table));
-            GRV_query.Query query = GRV_query.parse(language.highlights_text);
-            if (query.is_failed) {
-                language.error_text = query.error_text;
-            } else {
-                language.query = query;
-            }
-            for (str kind in language.extra_texts.keys()) {
-                GRV_query.Query other = GRV_query.parse(language.extra_texts.get(kind).or(""));
-                if (!other.is_failed) {
-                    language.extra.set(kind, other);
-                } else {
-                    language.error_text = kind + ": " + other.error_text;
-                }
-            }
-            language.is_ready = true;
+/* Load the tables and the queries of a language, a step at a time for about `left_ns` (one step at least); true when
+ * it is ready, or has failed. A table that is not in the cache is built in one step. */
+bool Backend.did_make_ready(Language language, int left_ns) {
+    int began = timer.monotonic_ns();
+    while (!language.is_ready && !language.is_failed) {
+        load_step(language);
+        if (timer.monotonic_ns() - began >= left_ns) {
+            break;
         }
     }
+    return language.is_ready || language.is_failed;
+}
+
+void Backend.load_step(Language language) {
+    match (language.lang) {
+        case None: {
+            match (language.grammar) {
+                case None: {
+                    match (GRV_grammar.load(language.grammar_text)) {
+                        case Err(str reason): {
+                            language.is_failed = true;
+                            language.error_text = reason;
+                        }
+                        case Ok(GRV_grammar.Grammar grammar): {
+                            language.grammar = Option<GRV_grammar.Grammar>.Some(grammar);
+                        }
+                    }
+                }
+                case Some(GRV_grammar.Grammar grammar): {
+                    language.lang = Option<GRV_lang.Lang>.Some(GRV_lang.build(grammar));
+                }
+            }
+        }
+        case Some(GRV_lang.Lang lang): {
+            match (language.decoder) {
+                case None: {
+                    language.decoder = GRV_cache.begin_load(lang, language.grammar_text, cache_directory);
+                    if (language.decoder.is_none()) {
+                        use_table(language, GRV_cache.build_and_store(lang, language.grammar_text, cache_directory));
+                    }
+                }
+                case Some(GRV_cache.Decoder decoder): {
+                    if (decoder.did_step(NUMBERS_PER_STEP)) {
+                        match (decoder.table) {
+                            case Some(GRV_lr.Table table): {
+                                use_table(language, table);
+                            }
+                            case None: {
+                                use_table(language, GRV_cache.build_and_store(lang, language.grammar_text, cache_directory));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// the last step: the lexer and the queries
+void Backend.use_table(Language language, GRV_lr.Table table) {
+    language.decoder = Option<GRV_cache.Decoder>.None;
+    if (table.is_failed) {
+        language.is_failed = true;
+        language.error_text = table.error_text;
+        return;
+    }
+    language.lexer = Option<GRV_lexer.Lexer>.Some(GRV_lexer.make(table));
+    GRV_query.Query query = GRV_query.parse(language.highlights_text);
+    if (query.is_failed) {
+        language.error_text = query.error_text;
+    } else {
+        language.query = query;
+    }
+    for (str kind in language.extra_texts.keys()) {
+        GRV_query.Query other = GRV_query.parse(language.extra_texts.get(kind).or(""));
+        if (!other.is_failed) {
+            language.extra.set(kind, other);
+        } else {
+            language.error_text = kind + ": " + other.error_text;
+        }
+    }
+    language.is_ready = true;
 }
 
 pub bool Backend.did_tick(int budget_us) {
@@ -377,8 +432,8 @@ pub bool Backend.did_tick(int budget_us) {
                         continue;
                     }
                     case Some(Language language): {
-                        if (!language.is_ready && !language.is_failed) {
-                            make_ready(language);
+                        if (!did_make_ready(language, budget_ns - (timer.monotonic_ns() - began))) {
+                            return is_changed;
                         }
                         match (language.lexer) {
                             case None: {
@@ -605,8 +660,8 @@ bool Backend.did_finish_layers(Doc doc, int left_ns) {
             case None: {
             }
             case Some(Language language): {
-                if (!language.is_ready && !language.is_failed) {
-                    make_ready(language);
+                if (!did_make_ready(language, left_ns - (timer.monotonic_ns() - began))) {
+                    return false;
                 }
                 match (language.lexer) {
                     case None: {

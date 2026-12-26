@@ -29,16 +29,18 @@ import core.GRV_lr;
 import core.GRV_regex;
 import core.GRV_scan;
 import core.GRV_scanners;
+import core.GRV_tokens;
 
 const int ROW = 128;
 const int WIDE_SPAN = 2097152;
+const int BYTE_ORDER_MARK = 65279;
 /// below every lexical precedence
 const int LOWEST = -2000000000;
 
 pub type Lexer {
     pub GRV_lang.Lang lang;
     pub GRV_lr.Table table;
-    pub GRV_regex.Nfa nfa = GRV_regex.Nfa();
+    pub GRV_tokens.Tokens tokens;
     pub int token_term = 0;
     pub int token_start = 0;
     pub int token_end = 0;
@@ -46,75 +48,51 @@ pub type Lexer {
     pub bool has_external_token = false;
     pub Option<GRV_scan.Scanner> scanner = Option<GRV_scan.Scanner>.None;
     pub int dfa_states = 0;
-    List<int> term_start = [];
+    /// the valid set error recovery reads a token with
+    pub int any_valid = -1;
+    List<int> any_terms = [];
     List<List<int>> sets = [];
     List<int> accept = [];
     List<int> state_valid = [];
     List<int> row = [];
     List<int> row_skip = [];
-    List<int> is_skip_state = [];
-    List<int> nfa_owner = [];
     Map<int, List<int>> hubs = {};
     Map<int, List<bool>> externals_cache = {};
     Map<int, int> wide = {};
     Map<str, int> set_ids = {};
     Map<int, int> starts = {};
-    List<int> mark = [];
-    int epoch = 0;
 }
 
-// the NFA states reachable from `seeds` by epsilon moves, keeping the consuming and accepting ones
-List<int> Lexer.closure(List<int> seeds) {
-    epoch = epoch + 1;
-    List<int> stack = [];
-    List<int> out = [];
-    for (int seed in seeds) {
-        stack.push(seed);
+// the terminals of the valid set `valid`: one of the table's, or `any_valid`
+List<int> Lexer.valid_terms(int valid) {
+    if (valid == any_valid) {
+        return any_terms;
     }
-    while (stack.size() > 0) {
-        int current = stack.pop();
-        if (current < 0 || mark[current] == epoch) {
-            continue;
-        }
-        mark[current] = epoch;
-        int type_kind = nfa.kind[current];
-        if (type_kind == GRV_regex.N_SPLIT) {
-            stack.push(nfa.out1[current]);
-            stack.push(nfa.out2[current]);
-        } else if (type_kind == GRV_regex.N_EPSILON) {
-            stack.push(nfa.out1[current]);
-        } else {
-            out.push(current);
-        }
-    }
-    out.sort();
-    return out;
+    return table.valid_sets[valid];
 }
 
-// what kind of token wins at equal precedence, as in tree-sitter: strings, then those that take no padding
-int Lexer.implicit_precedence(int term) {
-    int value = 0;
-    if (lang.has_flag(term, GRV_lang.F_STRING)) {
-        value = 2;
-    }
+/* Is `term` the inside of something (of a string, a comment, an element): a token that follows another without a blank,
+ * or one that can start with most of the signs other tokens are made of. Where nothing is known about the text
+ * (error recovery) such a token would swallow what the others should find. */
+bool Lexer.is_content(int term) {
     if (lang.has_flag(term, GRV_lang.F_IMMEDIATE)) {
-        value = value + 1;
-    }
-    return value;
-}
-
-// is terminal `left` a better match than `right` when both accept the same text
-bool Lexer.is_better(int left, int right) {
-    if (right < 0) {
         return true;
     }
-    if (lang.symbol_prec[left] != lang.symbol_prec[right]) {
-        return lang.symbol_prec[left] > lang.symbol_prec[right];
+    if (tokens.start[term] < 0 || lang.has_flag(term, GRV_lang.F_SKIP)) {
+        return false;
     }
-    if (implicit_precedence(left) != implicit_precedence(right)) {
-        return implicit_precedence(left) > implicit_precedence(right);
+    str signs = ",;()[]{}";
+    int found = 0;
+    List<int> members = tokens.closure([tokens.start[term]]);
+    for (int index in 0 .. signs.size()) {
+        for (int member in members) {
+            if (tokens.nfa.kind[member] == GRV_regex.N_CLASS && tokens.nfa.classes.is_member(tokens.nfa.arg[member], signs.byte_at(index))) {
+                found = found + 1;
+                break;
+            }
+        }
     }
-    return left < right;
+    return found * 2 > signs.size();
 }
 
 /* The closure of the starts of the non-immediate terminals valid for `valid`. */
@@ -127,12 +105,12 @@ List<int> Lexer.hub_of(int valid) {
         }
     }
     List<int> seeds = [];
-    for (int term in table.valid_sets[valid]) {
-        if (term_start[term] >= 0 && !lang.has_flag(term, GRV_lang.F_IMMEDIATE)) {
-            seeds.push(term_start[term]);
+    for (int term in valid_terms(valid)) {
+        if (tokens.start[term] >= 0 && !lang.has_flag(term, GRV_lang.F_IMMEDIATE)) {
+            seeds.push(tokens.start[term]);
         }
     }
-    List<int> members = closure(seeds);
+    List<int> members = tokens.closure(seeds);
     hubs.set(valid, members);
     return members;
 }
@@ -151,8 +129,8 @@ int Lexer.dfa_state(List<int> members, int valid) {
     set_ids.set(key, id);
     int best = -1;
     for (int member in members) {
-        if (nfa.kind[member] == GRV_regex.N_ACCEPT && is_better(nfa.arg[member], best)) {
-            best = nfa.arg[member];
+        if (tokens.nfa.kind[member] == GRV_regex.N_ACCEPT && tokens.is_better(tokens.nfa.arg[member], best)) {
+            best = tokens.nfa.arg[member];
         }
     }
     accept.push(best);
@@ -174,12 +152,12 @@ int Lexer.start_state(int valid) {
         }
     }
     List<int> seeds = [];
-    for (int term in table.valid_sets[valid]) {
-        if (term_start[term] >= 0) {
-            seeds.push(term_start[term]);
+    for (int term in valid_terms(valid)) {
+        if (tokens.start[term] >= 0) {
+            seeds.push(tokens.start[term]);
         }
     }
-    int id = dfa_state(closure(seeds), valid);
+    int id = dfa_state(tokens.closure(seeds), valid);
     starts.set(valid, id);
     return id;
 }
@@ -198,7 +176,7 @@ int Lexer.step(int state, int code_point) {
     }
     List<int> members = [];
     for (int member in sets[state]) {
-        if (nfa.kind[member] == GRV_regex.N_RESTART) {
+        if (tokens.nfa.kind[member] == GRV_regex.N_RESTART) {
             for (int start in hub_of(state_valid[state])) {
                 members.push(start);
             }
@@ -213,23 +191,23 @@ int Lexer.step(int state, int code_point) {
     bool can_skip = false;
     bool can_accepted_go_on = false;
     for (int member in members) {
-        if (nfa.kind[member] != GRV_regex.N_CLASS) {
+        if (tokens.nfa.kind[member] != GRV_regex.N_CLASS) {
             continue;
         }
-        bool is_skip = is_skip_state[member] == 1;
+        bool is_skip = tokens.is_skip[member] == 1;
         can_skip = can_skip || is_skip;
-        if (!nfa.classes.is_member(nfa.arg[member], code_point)) {
+        if (!tokens.nfa.classes.is_member(tokens.nfa.arg[member], code_point)) {
             continue;
         }
-        targets.push(nfa.out1[member]);
+        targets.push(tokens.nfa.out1[member]);
         int member_prec = 0;
         if (is_skip) {
             // every non-immediate token has whitespace before it, the accepted one too
             can_accepted_go_on = can_accepted_go_on || (accepted >= 0 && !lang.has_flag(accepted, GRV_lang.F_IMMEDIATE));
         } else {
             is_all_skip = false;
-            member_prec = lang.symbol_prec[nfa_owner[member]];
-            can_accepted_go_on = can_accepted_go_on || nfa_owner[member] == accepted;
+            member_prec = lang.symbol_prec[tokens.owner[member]];
+            can_accepted_go_on = can_accepted_go_on || tokens.owner[member] == accepted;
         }
         if (member_prec > prec) {
             prec = member_prec;
@@ -242,7 +220,7 @@ int Lexer.step(int state, int code_point) {
     }
     int next = -1;
     if (is_taken) {
-        next = dfa_state(closure(targets), state_valid[state]);
+        next = dfa_state(tokens.closure(targets), state_valid[state]);
     }
     if (code_point < ROW) {
         row[state * ROW + code_point] = next;
@@ -280,7 +258,7 @@ List<bool> Lexer.externals_of(int valid) {
     for (int index in 0 .. lang.grammar.externals.size()) {
         flags.push(false);
     }
-    for (int term in table.valid_sets[valid]) {
+    for (int term in valid_terms(valid)) {
         if (lang.has_flag(term, GRV_lang.F_EXTERNAL)) {
             flags[term - lang.external_base] = true;
             is_any = true;
@@ -288,7 +266,7 @@ List<bool> Lexer.externals_of(int valid) {
     }
     // an external that is an ordinary token written inline (`)`) is valid where that token is
     for (int index in 0 .. lang.external_terminal.size()) {
-        if (lang.external_terminal[index] >= 0 && table.valid_sets[valid].contains(lang.external_terminal[index])) {
+        if (lang.external_terminal[index] >= 0 && valid_terms(valid).contains(lang.external_terminal[index])) {
             flags[index] = true;
             is_any = true;
         }
@@ -386,12 +364,17 @@ pub bool Lexer.is_scanner_at_rest(bytes state) {
     }
 }
 
-/** Lex one token at byte `from` for a parse state whose valid set is `valid`.
+/** Lex one token at byte `position` for a parse state whose valid set is `valid`.
  * Sets token_term (0 at the end of input, -1 if nothing matches), token_start,
  * token_end, and token_examined: the end of the last character the lexer looked at,
  * which a later edit must not touch if the token is to be reused. */
-pub void Lexer.scan(str text, int from, int valid) {
+pub void Lexer.scan(str text, int position, int valid) {
     has_external_token = false;
+    int from = position;
+    // a byte order mark at the start of a file is padding, as in tree-sitter's ts_lexer_start
+    if (position == 0 && text.size() >= 3 && decode(text, 0) / 8 == BYTE_ORDER_MARK) {
+        from = 3;
+    }
     if (can_scan_external(text, from, valid)) {
         return;
     }
@@ -451,53 +434,16 @@ str set_key(List<int> members) {
     return out;
 }
 
-/// Build the NFA of every lexical terminal of the table's language.
+/// The lexer of the table's language.
 pub Lexer make(GRV_lr.Table table) {
-    GRV_lang.Lang lang = table.lang;
-    Lexer lexer = Lexer(lang, table);
-    int restart = lexer.nfa.state(GRV_regex.N_RESTART, 0, -1, -1);
-    List<int> skip_ranges = [];
-    List<int> owner_ranges = [];
-    for (int term in 0 .. lang.term_count) {
-        if (term > 0 && lang.symbol_root[term] >= 0) {
-            int before = lexer.nfa.kind.size();
-            owner_ranges.push(before);
-            owner_ranges.push(term);
-            if (lang.has_flag(term, GRV_lang.F_SKIP)) {
-                lexer.term_start.push(lexer.nfa.compile_rule(lang.grammar, lang.symbol_root[term], restart));
-                skip_ranges.push(before);
-                skip_ranges.push(lexer.nfa.kind.size());
-            } else {
-                int done = lexer.nfa.state(GRV_regex.N_ACCEPT, term, -1, -1);
-                lexer.term_start.push(lexer.nfa.compile_rule(lang.grammar, lang.symbol_root[term], done));
-            }
-        } else {
-            lexer.term_start.push(-1);
+    Lexer lexer = Lexer(table.lang, table, GRV_tokens.make(table.lang));
+    lexer.scanner = GRV_scanners.for_language(table.lang.grammar.name);
+    for (int term in 1 .. table.lang.term_count) {
+        if (!lexer.is_content(term)) {
+            lexer.any_terms.push(term);
         }
     }
-    lexer.scanner = GRV_scanners.for_language(lang.grammar.name);
-    for (int i in 0 .. lexer.nfa.kind.size()) {
-        lexer.mark.push(0);
-        lexer.is_skip_state.push(0);
-        lexer.nfa_owner.push(-1);
-    }
-    for (int range_index in 0 .. owner_ranges.size() / 2) {
-        int range_from = owner_ranges[range_index * 2];
-        int range_to = lexer.nfa.kind.size();
-        if (range_index * 2 + 2 < owner_ranges.size()) {
-            range_to = owner_ranges[range_index * 2 + 2];
-        }
-        for (int member in range_from .. range_to) {
-            lexer.nfa_owner[member] = owner_ranges[range_index * 2 + 1];
-        }
-    }
-    int range_at = 0;
-    while (range_at < skip_ranges.size()) {
-        for (int i in skip_ranges[range_at] .. skip_ranges[range_at + 1]) {
-            lexer.is_skip_state[i] = 1;
-        }
-        range_at = range_at + 2;
-    }
+    lexer.any_valid = table.valid_sets.size();
     return lexer;
 }
 

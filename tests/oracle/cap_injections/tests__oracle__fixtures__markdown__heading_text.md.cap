@@ -1,0 +1,10 @@
+@@ markdown tests/oracle/fixtures/markdown/heading_text.md
+injection.content 0 2 0 11
+injection.content 2 3 2 17
+injection.content 4 4 4 25
+injection.content 6 0 6 14
+injection.content 8 0 8 15
+injection.content 11 2 11 12
+injection.content 11 14 11 21
+injection.content 13 2 13 8
+injection.content 13 10 13 13

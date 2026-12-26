@@ -1,0 +1,24 @@
+@@ markdown tests/oracle/fixtures/markdown/heading_text.md
+markup.heading.1 0 0 1 0
+spell 0 2 0 11
+markup.heading.2 2 0 3 0
+spell 2 3 2 17
+markup.heading.3 4 0 5 0
+spell 4 4 4 25
+spell 6 0 6 14
+markup.heading.1 8 0 9 0
+spell 8 0 8 15
+markup.heading.1 9 0 9 3
+punctuation.special 11 0 11 1
+markup.heading 11 2 11 12
+punctuation.special 11 12 11 13
+markup.heading 11 14 11 21
+punctuation.special 11 21 11 22
+punctuation.special 12 0 12 1
+punctuation.special 12 1 12 4
+punctuation.special 12 4 12 5
+punctuation.special 12 5 12 8
+punctuation.special 12 8 12 9
+punctuation.special 13 0 13 1
+punctuation.special 13 8 13 9
+punctuation.special 13 13 13 14

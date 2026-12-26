@@ -1,0 +1,11 @@
+@@ markdown tests/oracle/fixtures/markdown/heading_text.md
+class.outer 0 0 1 0
+class.inner 0 2 0 11
+class.outer 2 0 3 0
+class.inner 2 3 2 17
+class.outer 4 0 5 0
+class.inner 4 4 4 25
+block.outer 6 0 7 0
+class.outer 8 0 10 0
+class.inner 8 0 9 0
+block.outer 8 0 9 0
