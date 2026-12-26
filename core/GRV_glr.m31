@@ -968,6 +968,21 @@ bool Parser.is_error_top(int head) {
     return stack.extra[head] == 1 && tree.node_symbol[stack.node[head]] == table.lang.error_symbol;
 }
 
+/* The scanner state to go on with after an ERROR over what is above the entry `under`, the token of the version `head`
+ * at `position` being the one `under` waits for: the state before the ERROR, if that gives the same token. What the
+ * scanner opened inside it would otherwise stay open for the rest of the text (a quote typed in a line of Python), and
+ * no node after it could be reused. */
+int Parser.scan_after_error(int head, int under, int position) {
+    int valid = table.valid_id[stack.state[under]];
+    if (stack.scan[head] != stack.scan[under]) {
+        Token before = tokens[read_token(under, position, valid)];
+        if (before.term == dead_term && before.start == dead_start && before.stop == dead_stop) {
+            return stack.scan[under];
+        }
+    }
+    return stack.scan[head];
+}
+
 void Parser.recover() {
     recoveries = recoveries + 1;
     int head = dead_head;
@@ -1012,6 +1027,7 @@ void Parser.recover() {
                     above.reverse();
                     top = push_error(current, above, stack.state[current], stack.scan[head]);
                 }
+                stack.scan[top] = scan_after_error(head, current, position);
                 next_head.push(top);
                 next_position.push(position);
                 next_dyn.push(0);
