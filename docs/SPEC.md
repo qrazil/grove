@@ -1818,7 +1818,11 @@ from with the node read on the way:
 - 6 versions are kept after a round, those with the highest dynamic precedence first, and at most 10 exist during one.
 
 For reuse, a version counts as the only one when no other is alive and no entry of its stack has several links
-(`Parser.is_ambiguous`) and none has finished: what is reduced before that depends on more than its own text and is fragile. Recovery goes on
+(`Parser.is_ambiguous`) and none has finished: what is reduced before that depends on more than its own text and is fragile. A node
+made by the only version is fragile too if the entry under it is not settled, that is, if it was made during the fork or another
+version reduced across it: that version may have ended because of what is under the node, and where the same state comes up
+over something else it would have been the one to stay (`g((s) ? [a] : [b])`, where `[b]` is left as a pattern when the array
+does not fit what an ERROR put before it). Recovery goes on
 from the first of the readings.
 
 Known differences: Python's `a = [*x.shape]`, a list with one starred attribute, is `list_splat (attribute)` in grove,

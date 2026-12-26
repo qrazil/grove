@@ -1,0 +1,76 @@
+/* Every sign a hand types by accident, typed at every place of a text and taken out again: what is left must be the
+ * tree of a parse from scratch. The text with the sign in it has an error as a rule, so what is checked is that nothing
+ * the parser made around that error is reused where it does not belong. */
+
+import core.GRV_edit;
+import core.GRV_glr;
+import core.GRV_lexer;
+import core.GRV_tree;
+
+pub type Typed {
+    pub int steps = 0;
+    /// how many of them left another tree, how many of those show it (hidden nodes left out), how many have an ERROR
+    pub int wrong = 0;
+    pub int visibly_wrong = 0;
+    pub int left_errors = 0;
+    /// the first few wrong ones, a line each: the place, the sign, what is left
+    pub List<str> examples = [];
+}
+
+/// "" if every tree was right, else the count and the first examples: for a check that wants "".
+pub str Typed.told() {
+    if (wrong == 0) {
+        return "";
+    }
+    return str(wrong) + " of " + str(steps) + ": " + examples.join("; ");
+}
+
+// the first byte at or after `offset` that starts a character
+int boundary(str text, int offset) {
+    int place = offset;
+    while (place < text.size() && (text.byte_at(place) & 192) == 128) {
+        place = place + 1;
+    }
+    return place;
+}
+
+/// Type each sign at each `stride`th byte of `text`.
+pub Typed every_sign(GRV_lexer.Lexer lexer, str text, int stride) {
+    List<str> signs = ["x", " ", "\n", "\"", "'", "(", ")", "{", "}", "[", "]", "<", ">", ":", ";", ",", "=", "*", "?", "|", "`", "#", "/*"];
+    Typed typed = Typed();
+    GRV_tree.Tree tree = GRV_glr.parse(lexer, text);
+    str want = tree.full();
+    str want_visible = tree.sexp();
+    int here = 0;
+    while (here <= text.size()) {
+        here = boundary(text, here);
+        for (str sign in signs) {
+            GRV_edit.apply(tree, here, here, here + sign.size());
+            tree = GRV_glr.reparse(lexer, text.substr(0, here) + sign + text.substr(here, text.size()), tree);
+            GRV_edit.apply(tree, here, here + sign.size(), here);
+            tree = GRV_glr.reparse(lexer, text, tree);
+            typed.steps = typed.steps + 1;
+            if (tree.full() != want) {
+                typed.wrong = typed.wrong + 1;
+                str left = "a tree with hidden nodes that differ";
+                if (tree.sexp() != want_visible) {
+                    typed.visibly_wrong = typed.visibly_wrong + 1;
+                    left = "another tree";
+                }
+                if (tree.has_errors()) {
+                    typed.left_errors = typed.left_errors + 1;
+                    left = "an ERROR";
+                }
+                if (typed.examples.size() < 3) {
+                    typed.examples.push(str(here) + " '" + sign.split("\n").join("\\n") + "' leaves " + left);
+                }
+                tree = GRV_glr.parse(lexer, text);
+            }
+            if (tree.arena_size() > 200000) {
+                tree = tree.compact();
+            }
+        }
+        here = here + stride;
+    }
+    return typed;
+}

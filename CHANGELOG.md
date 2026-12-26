@@ -10,6 +10,9 @@
 - The parser's versions share one graph of stacks, as tree-sitter's do: readings that reach the same state at the same place
   go on as one version and the better one is chosen when a reduction takes it off. Before, bash with a few rows of
   `a | b | c`, or one pipeline of nine, had an ERROR root: the readings multiplied until the right one was dropped.
+- A sign typed and taken out again could leave an ERROR or another tree on valid text (JavaScript, TypeScript, C#, C, C++): a
+  node of the last reading left was reused where another reading would have been.
+- `tests/stress.m31`: `typed`, `resume`, `abandon` and `loop`.
 - **Tables of bash, dockerfile, lua, make, markdown_inline, xml and yaml changed**; cache format 3.
 
 ## 0.8.0 (the tick budget, objects, folds, indent, injections)
