@@ -1,0 +1,16 @@
+@@ c tests/oracle/fixtures/c/hex_escape.c
+type.builtin 0 0 0 4
+operator 0 5 0 6
+variable 0 6 0 7
+operator 0 8 0 9
+string 0 10 0 28
+string.escape 0 11 0 15
+string.escape 0 17 0 23
+string.escape 0 23 0 26
+punctuation.delimiter 0 28 0 29
+type.builtin 1 0 1 4
+variable 1 5 1 6
+operator 1 7 1 8
+character 1 9 1 15
+string.escape 1 10 1 14
+punctuation.delimiter 1 15 1 16

@@ -107,6 +107,27 @@ match (GRV_grammar.load(text)) {
                 check.ok("the cached table parses a tree", want != "" && want == got);
             }
         }
+        // in steps, as the editor loads it
+        match (GRV_cache.begin_load(lang, text, directory)) {
+            case None: {
+                check.ok("a load can begin", false);
+            }
+            case Some(GRV_cache.Decoder decoder): {
+                int steps = 1;
+                while (!decoder.did_step(500)) {
+                    steps = steps + 1;
+                }
+                check.ok("a load can be sliced", steps > built.entries.size() / 500);
+                match (decoder.table) {
+                    case None: {
+                        check.ok("the sliced load hits", false);
+                    }
+                    case Some(GRV_lr.Table sliced): {
+                        check.ok("and gives the same table", is_same(sliced.entries, built.entries) && is_sets_same(sliced.valid_sets, built.valid_sets));
+                    }
+                }
+            }
+        }
         // misses
         str file = GRV_cache.path_for(directory, hash);
         str good = read_or_empty(file);

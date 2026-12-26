@@ -299,6 +299,9 @@ void Tree.emit(int parent, int parent_start, int depth, int inherited, List<str>
         int use_field = inherited;
         if (field >= 0) {
             use_field = field;
+        } else if (has_flag(kid, FLAG_EXTRA)) {
+            // as in ts_tree_cursor_current_field_id: a comment among the nodes of a field is not part of it
+            use_field = -1;
         }
         bool is_visible = language.is_visible(node_symbol[kid]);
         bool is_named = language.is_named(node_symbol[kid]);

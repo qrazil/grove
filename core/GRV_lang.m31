@@ -29,6 +29,7 @@ pub const int ASSOC_LEFT = 1;
 pub const int ASSOC_RIGHT = 2;
 const int MAX_ALTERNATIVES = 20000;
 const int STRIDE = 5;
+const int HASH_MODULUS = 1000000007;
 const int NAME_PRECEDENCE = 1000000000;
 
 pub type Lang {
@@ -54,8 +55,6 @@ pub type Lang {
     pub int external_base = 0;
     /// per external token: the ordinary terminal it stands for (a STRING or PATTERN external such as `)`), or -1
     pub List<int> external_terminal = [];
-    /// the terminals whose being valid changes what the lexer or an external scanner reads
-    pub List<int> scan_terms = [];
     pub List<int> extra_nts = [];
     /// per list of the grammar's `precedences`: the position of a named precedence (its id, negative) or a rule (its symbol)
     pub List<Map<int, int>> prec_lists = [];
@@ -63,7 +62,8 @@ pub type Lang {
     Map<str, int> terminal_ids = {};
     Map<str, int> aux_ids = {};
     Map<str, bool> anonymous_keys = {};
-    Map<str, bool> seen_productions = {};
+    // the productions by a hash of their steps
+    Map<int, List<int>> seen_productions = {};
     Map<int, str> node_keys = {};
     Map<str, int> field_ids = {};
     Map<str, int> precedence_ids = {};
@@ -212,19 +212,6 @@ void Lang.note_anonymous(int node) {
     } else if (type_kind >= GRV_grammar.REPEAT) {
         note_anonymous(grammar.first[node]);
     }
-}
-
-// does the lexer, where both are valid, take the terminal `term` for the start of another string
-bool Lang.is_thief(int term) {
-    if (!has_flag(term, F_STRING) || has_flag(term, F_IMMEDIATE)) {
-        return false;
-    }
-    for (int other in 1 .. external_base) {
-        if (has_flag(other, F_STRING) && symbol_prec[term] > symbol_prec[other] && symbol_name[other].starts_with(symbol_name[term])) {
-            return true;
-        }
-    }
-    return false;
 }
 
 // the STRING node inside a TOKEN or IMMEDIATE_TOKEN (through PREC wrappers) whose content is just that string, or -1
@@ -463,19 +450,34 @@ int Lang.aux_symbol(int content, int depth) {
     return aux;
 }
 
-void Lang.add_production(int lhs, List<int> alt) {
-    str signature = str(lhs);
-    for (int value in alt) {
-        signature = signature + "," + str(value);
+// is production `prod` the alternative `alt` of `lhs`
+bool Lang.is_production(int prod, int lhs, List<int> alt) {
+    if (prod_lhs[prod] != lhs || prod_dyn[prod] != alt[0] || prod_length[prod] * STRIDE + 1 != alt.size()) {
+        return false;
     }
-    match (seen_productions.get(signature)) {
-        case Some(bool known): {
+    for (int index in 0 .. prod_length[prod]) {
+        int step = prod_start[prod] + index;
+        int cursor = 1 + index * STRIDE;
+        if (step_symbol[step] != alt[cursor] || step_field[step] != alt[cursor + 1] || step_alias[step] != alt[cursor + 2] || step_prec[step] != alt[cursor + 3] || step_assoc[step] != alt[cursor + 4]) {
+            return false;
+        }
+    }
+    return true;
+}
+
+void Lang.add_production(int lhs, List<int> alt) {
+    int hash = lhs;
+    for (int value in alt) {
+        hash = (hash * 1000003 + value) % HASH_MODULUS;
+    }
+    List<int> alike = seen_productions.get(hash).or([]);
+    for (int known in alike) {
+        if (is_production(known, lhs, alt)) {
             return;
         }
-        case None: {
-        }
     }
-    seen_productions.set(signature, true);
+    alike.push(prod_lhs.size());
+    seen_productions.set(hash, alike);
     prod_lhs.push(lhs);
     prod_start.push(step_symbol.size());
     prod_dyn.push(alt[0]);
@@ -491,21 +493,6 @@ void Lang.add_production(int lhs, List<int> alt) {
         count = count + 1;
     }
     prod_length.push(count);
-}
-
-/// Do two productions reduce to the same node but for the symbols of their steps.
-pub bool Lang.is_same_reduction(int left, int right) {
-    if (prod_lhs[left] != prod_lhs[right] || prod_length[left] != prod_length[right] || prod_dyn[left] != prod_dyn[right]) {
-        return false;
-    }
-    for (int step in 0 .. prod_length[left]) {
-        int left_at = prod_start[left] + step;
-        int right_at = prod_start[right] + step;
-        if (step_field[left_at] != step_field[right_at] || step_alias[left_at] != step_alias[right_at] || step_prec[left_at] != step_prec[right_at] || step_assoc[left_at] != step_assoc[right_at]) {
-            return false;
-        }
-    }
-    return true;
 }
 
 /// A holder so a failure can carry its message.
@@ -610,21 +597,6 @@ pub Lang build(GRV_grammar.Grammar grammar) {
             stands_for = lang.rule_symbol[grammar.rule_index.get(grammar.externals[i]).or(0)];
         }
         lang.external_terminal.push(stands_for);
-    }
-    /* the terminals whose validity the external scanner is told about: states that differ in them must
-     * stay apart, or the scanner is called with the union of what two contexts accept (Python's NEWLINE
-     * inside brackets) */
-    for (int i in 0 .. grammar.externals.size()) {
-        lang.scan_terms.push(lang.external_base + i);
-        if (lang.external_terminal[i] >= 0) {
-            lang.scan_terms.push(lang.external_terminal[i]);
-        }
-    }
-    // likewise a token that the lexer prefers to a string it begins (C++'s `>` that closes template arguments and `>=`)
-    for (int term in 1 .. lang.external_base) {
-        if (lang.is_thief(term)) {
-            lang.scan_terms.push(term);
-        }
     }
     // non-terminals: one per rule that is not a token rule
     for (int rule in 0 .. rules) {

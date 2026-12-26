@@ -1,0 +1,6 @@
+@@ markdown tests/oracle/fixtures/markdown/bom.md
+class.outer 0 3 1 0
+class.inner 0 5 0 6
+block.outer 2 0 3 0
+block.outer 4 0 5 0
+block.outer 4 2 5 0

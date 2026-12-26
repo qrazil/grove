@@ -1,0 +1,5 @@
+@@ c_sharp tests/oracle/fixtures/c_sharp/interpolation.cs
+fold 0 8 4 1
+fold 1 13 1 35
+fold 2 13 2 66
+fold 3 13 3 30

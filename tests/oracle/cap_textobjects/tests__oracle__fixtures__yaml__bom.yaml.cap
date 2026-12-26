@@ -1,0 +1,14 @@
+@@ yaml tests/oracle/fixtures/yaml/bom.yaml
+assignment.outer 0 3 0 7
+statement.outer 0 3 0 7
+assignment.lhs 0 3 0 4
+assignment.inner 0 3 0 4
+assignment.rhs 0 6 0 7
+assignment.inner 0 6 0 7
+number.inner 0 6 0 7
+assignment.outer 1 0 3 0
+statement.outer 1 0 3 0
+assignment.lhs 1 0 1 1
+assignment.inner 1 0 1 1
+assignment.rhs 2 2 3 0
+assignment.inner 2 2 3 0

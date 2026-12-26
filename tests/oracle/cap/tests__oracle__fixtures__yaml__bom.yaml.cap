@@ -1,0 +1,10 @@
+@@ yaml tests/oracle/fixtures/yaml/bom.yaml
+string 0 3 0 4
+property 0 3 0 4
+punctuation.delimiter 0 4 0 5
+number 0 6 0 7
+string 1 0 1 1
+property 1 0 1 1
+punctuation.delimiter 1 1 1 2
+punctuation.delimiter 2 2 2 3
+string 2 4 2 5

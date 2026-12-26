@@ -1,0 +1,10 @@
+@@ python tests/oracle/fixtures/python/bom.py
+keyword.import 0 3 0 9
+variable 0 10 0 11
+module 0 10 0 11
+keyword.conditional 1 0 1 2
+variable 1 3 1 4
+punctuation.delimiter 1 4 1 5
+variable 2 4 2 5
+operator 2 6 2 7
+number 2 8 2 9

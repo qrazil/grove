@@ -863,10 +863,10 @@ List<List<Cap>> Run.sequence(int pattern_node, int item_number, List<View> kids,
     int quantifier = query.item_quantifier[item];
     bool is_anchored = query.item_anchored[item] == 1;
     str field = query.item_field[item];
+    // the matches without this item (or without one more round of it)
+    List<List<Cap>> shorter = [];
     if (is_repeating || quantifier == Q_OPTIONAL || quantifier == Q_STAR) {
-        for (List<Cap> rest in sequence(pattern_node, item_number + 1, kids, from, current, ancestors, previous, false, is_strict)) {
-            out.push(rest);
-        }
+        shorter = sequence(pattern_node, item_number + 1, kids, from, current, ancestors, previous, false, is_strict);
     }
     for (int index in from .. kids.size()) {
         // an anchored item, and the next round of a repeated one, must follow at once
@@ -897,7 +897,20 @@ List<List<Cap>> Run.sequence(int pattern_node, int item_number, List<View> kids,
             }
         }
     }
-    return out;
+    if (shorter.size() == 0) {
+        return out;
+    }
+    // of two matches that differ in an optional item, tree-sitter keeps the one with more captures
+    List<List<Cap>> all = [];
+    for (List<Cap> less in shorter) {
+        if (!is_covered(less, out)) {
+            all.push(less);
+        }
+    }
+    for (List<Cap> longer in out) {
+        all.push(longer);
+    }
+    return all;
 }
 
 List<str> Run.texts_of(List<Cap> binding, int capture) {
@@ -1227,6 +1240,22 @@ void Run.run_sequences(List<View> kids, List<str> ancestors, str parent_type) {
             emit(pattern, binding);
         }
     }
+}
+
+// does one of `matches` have every capture of `less`
+bool is_covered(List<Cap> less, List<List<Cap>> matches) {
+    for (List<Cap> more in matches) {
+        int found = 0;
+        for (Cap cap in more) {
+            if (found < less.size() && cap.capture == less[found].capture && cap.node == less[found].node) {
+                found = found + 1;
+            }
+        }
+        if (found == less.size()) {
+            return true;
+        }
+    }
+    return false;
 }
 
 List<Cap> clone_caps(List<Cap> caps) {

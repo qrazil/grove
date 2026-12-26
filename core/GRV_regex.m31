@@ -559,9 +559,12 @@ int Regex.quantified() {
             for (int i in 0 .. minimum) {
                 sequence.push(node);
             }
-            if (is_open) {
+            if (is_open && minimum == 0) {
                 sequence.push(ast.add(A_STAR, 0, [node]));
+            } else if (is_open && minimum == 1) {
+                sequence = [ast.add(A_PLUS, 0, [node])];
             } else {
+                // `x{2,}` is `x{2}`: tree-sitter's generator drops the open end (expand_tokens.rs), and its parsers show it
                 for (int i in minimum .. maximum) {
                     sequence.push(ast.add(A_OPT, 0, [node]));
                 }
