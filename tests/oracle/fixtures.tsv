@@ -62,6 +62,7 @@ typescript	tests/oracle/fixtures/typescript/hello.ts
 typescript	tests/oracle/fixtures/typescript/modules.ts
 typescript	tests/oracle/fixtures/typescript/types.ts
 typescript	tests/oracle/fixtures/typescript/generic_calls.ts
+typescript	tests/oracle/fixtures/typescript/members.ts
 tsx	tests/oracle/fixtures/tsx/component.tsx
 tsx	tests/oracle/fixtures/tsx/generic.tsx
 tsx	tests/oracle/fixtures/tsx/hooks.tsx
