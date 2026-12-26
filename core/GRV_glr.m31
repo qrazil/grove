@@ -817,7 +817,17 @@ bool Parser.can_reuse(int node, int position, int state) {
         return false;
     }
     int leaf_symbol = tree.node_symbol[leaf];
-    if (!is_extra) {
+    if (is_extra) {
+        /* an extra may start anywhere, but where the grammar itself wants its first token that one wins: the line
+         * break that ends an ini comment is no blank line */
+        if (symbol < lang.term_count) {
+            if (has_action(state, symbol)) {
+                return false;
+            }
+        } else if (single_action_kind(state, leaf_symbol) != GRV_lr.SHIFT || single_action_kind(tree.state_in[node], leaf_symbol) != GRV_lr.SHIFT || single_action_argument(state, leaf_symbol) != single_action_argument(tree.state_in[node], leaf_symbol)) {
+            return false;
+        }
+    } else {
         /* what the table does with the node's first token here decides: shift (then the node needs a goto),
          * or one reduction (done first, then the node is looked at again); anything else is not reusable */
         int kind = single_action_kind(state, leaf_symbol);
