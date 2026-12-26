@@ -81,6 +81,8 @@ match (GRV_grammar.load(read_or_empty("tests/data/bash/grammar.json"))) {
         // in error recovery the scanner looks for no regular expression: it would run on over the rows below
         int read = bytes_read(lexer, "f() {\n" + "    flags+=(\"--json\")\n".repeat(200) + "    ", "<", "flags+=(\"--json\")\n".repeat(200) + "}\n");
         check.ok("`<` typed in a row is an error of that row, bytes read again: " + str(read), read < 500);
+        // two readings of the same rows meet, and tree-sitter's order of symbols picks this one
+        check.ok("assignments in a block do not take the next row", GRV_glr.parse(lexer, "f() {\n  set -- $c\n  a=$1 b=$2 c=$3\n  echo hi\n}\n").sexp().contains("(variable_assignments\t20-34"));
         // the third command of a pipeline once took the token of a reading in which a line break is a blank
         check.ok("a line break ends a pipeline of three", GRV_glr.parse(lexer, "a | b | c\nd\n").sexp().contains("(pipeline\t0-9"));
         check.ok("also before `fi`", !GRV_glr.parse(lexer, "if x; then\n  a | b | c\nfi\n").has_errors());
