@@ -188,18 +188,24 @@ bool Parser.has_action(int state, int term) {
     return found < table.state_off[state + 1] && table.entries[found] / GRV_lr.ACTION_SPAN == term;
 }
 
-// reduce `production` on the stack from `head`, the parser having read to `position` and looked as far as `examined`
-int Parser.reduce(int head, int production, int position, int examined, bool is_fragile) {
+/* Reduce `production` on the stack from `head`, the parser having read to `position` and looked as far as `examined`.
+ * The node is fragile if that depends on more than its text and what follows it: `is_forked` (there were other
+ * versions or actions), or an ERROR lies between the node and the token that asked for the reduction. */
+int Parser.reduce(int head, int production, int position, int examined, bool is_forked) {
     GRV_lang.Lang lang = table.lang;
     int count = lang.prod_length[production];
     List<int> trailing = [];
     int current = head;
     List<int> children = [];
     int trailing_total = 0;
+    bool is_fragile = is_forked;
     if (count > 0) {
         while (stack.extra[current] == 1) {
             trailing.push(stack.node[current]);
             trailing_total = trailing_total + tree.total(stack.node[current]);
+            if (tree.has_flag(stack.node[current], GRV_tree.FLAG_ERROR)) {
+                is_fragile = true;
+            }
             current = stack.parent[current];
         }
         int seen = 0;
