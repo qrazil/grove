@@ -4,6 +4,10 @@
 
 - `GRV_indent.Indenter`: the indent algorithm of `GRV_med` as a public module, for a range of rows with one run of the query, with
   tabs in columns and with alignment that follows rows moved by the same call. `Backend.indent` uses it.
+- Fixes: an ini line break typed and undone left an ERROR; a Go file without a last line break was an ERROR; bash took
+  assignments in a block for those of the next row; two ways an incremental bash tree differed from a fresh one; a quote
+  typed in Python, or `<` in bash, read the rest of the file again.
+- **Tables of bash, dockerfile, lua, make, markdown_inline, xml and yaml changed**; cache format 3.
 
 ## 0.8.0 (the tick budget, objects, folds, indent, injections)
 
