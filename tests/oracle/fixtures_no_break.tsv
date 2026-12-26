@@ -1,0 +1,26 @@
+# lang<TAB>path of a text without a last line break, dumped as those of fixtures.tsv (refresh.sh with this manifest). tree-sitter has errors on such texts of ini, make and dockerfile
+go	tests/oracle/fixtures/go/no_break.go
+go	tests/oracle/fixtures/go/no_break_block.go
+go	tests/oracle/fixtures/go/no_break_comment.go
+bash	tests/oracle/fixtures/bash/no_break.sh
+c	tests/oracle/fixtures/c/no_break.c
+cpp	tests/oracle/fixtures/cpp/no_break.cpp
+c_sharp	tests/oracle/fixtures/c_sharp/no_break.cs
+css	tests/oracle/fixtures/css/no_break.css
+diff	tests/oracle/fixtures/diff/no_break.diff
+html	tests/oracle/fixtures/html/no_break.html
+java	tests/oracle/fixtures/java/no_break.java
+javascript	tests/oracle/fixtures/javascript/no_break.js
+json	tests/oracle/fixtures/no_break.json
+lua	tests/oracle/fixtures/lua/no_break.lua
+m31	tests/oracle/fixtures/m31/no_break.m31.txt
+markdown	tests/oracle/fixtures/markdown/no_break.md
+markdown_inline	tests/oracle/fixtures/markdown_inline/no_break.txt
+python	tests/oracle/fixtures/python/no_break.py
+rust	tests/oracle/fixtures/rust/no_break.rs
+sql	tests/oracle/fixtures/sql/no_break.sql
+toml	tests/oracle/fixtures/toml/no_break.toml
+tsx	tests/oracle/fixtures/tsx/no_break.tsx
+typescript	tests/oracle/fixtures/typescript/no_break.ts
+xml	tests/oracle/fixtures/xml/no_break.xml
+yaml	tests/oracle/fixtures/yaml/no_break.yaml

@@ -50,6 +50,8 @@ pub type Lexer {
     pub int dfa_states = 0;
     /// the valid set error recovery reads a token with
     pub int any_valid = -1;
+    /// the token that is the character NUL alone, or -1: see Parser.token_for
+    pub int nul_term = -1;
     List<int> any_terms = [];
     List<List<int>> sets = [];
     List<int> accept = [];
@@ -278,7 +280,7 @@ List<bool> Lexer.externals_of(int valid) {
     return flags;
 }
 
-// try the external scanner; true if it produced the token
+// try the external scanner; true if it produced the token. Sets token_examined either way
 bool Lexer.can_scan_external(str text, int from, int valid) {
     match (scanner) {
         case None: {
@@ -294,6 +296,7 @@ bool Lexer.can_scan_external(str text, int from, int valid) {
             reader.token_start = from;
             reader.farthest = from;
             int index = active.scan(reader, flags);
+            token_examined = reader.farthest;
             if (index < 0) {
                 return false;
             }
@@ -308,7 +311,6 @@ bool Lexer.can_scan_external(str text, int from, int valid) {
             if (token_end < token_start) {
                 token_start = token_end;
             }
-            token_examined = reader.farthest;
             has_external_token = true;
             return true;
         }
@@ -370,6 +372,7 @@ pub bool Lexer.is_scanner_at_rest(bytes state) {
  * which a later edit must not touch if the token is to be reused. */
 pub void Lexer.scan(str text, int position, int valid) {
     has_external_token = false;
+    token_examined = position;
     int from = position;
     // a byte order mark at the start of a file is padding, as in tree-sitter's ts_lexer_start
     if (position == 0 && text.size() >= 3 && decode(text, 0) / 8 == BYTE_ORDER_MARK) {
@@ -406,7 +409,10 @@ pub void Lexer.scan(str text, int position, int valid) {
             best_end = cursor;
         }
     }
-    token_examined = examined;
+    // what the scanner looked at before it gave up counts too: a change there can make it find a token
+    if (examined > token_examined) {
+        token_examined = examined;
+    }
     if (best >= 0) {
         token_term = best;
         token_start = token_from;
@@ -441,6 +447,9 @@ pub Lexer make(GRV_lr.Table table) {
     for (int term in 1 .. table.lang.term_count) {
         if (!lexer.is_content(term)) {
             lexer.any_terms.push(term);
+        }
+        if (table.lang.has_flag(term, GRV_lang.F_STRING) && table.lang.symbol_name[term] == "\0") {
+            lexer.nul_term = term;
         }
     }
     lexer.any_valid = table.valid_sets.size();

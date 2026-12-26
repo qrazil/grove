@@ -545,12 +545,12 @@ int Parser.read_token(int head, int position, int valid) {
     return tokens.size() - 1;
 }
 
-/* The token the version `head` goes on with, as an index in `tokens`; `token_id` is the one it brought from the
+/* The token the version `head` goes on with, as an index in `tokens`; `carried` is the one it brought from the
  * state before the last reduction, or -1. */
-int Parser.token_for(int head, int position, int token_id) {
+int Parser.token_for(int head, int position, int carried) {
     int state = stack.state[head];
-    if (token_id >= 0 && (tokens[token_id].valid == table.valid_id[state] || has_action(state, tokens[token_id].term))) {
-        return token_id;
+    if (carried >= 0 && (tokens[carried].valid == table.valid_id[state] || has_action(state, tokens[carried].term))) {
+        return carried;
     }
     /* (else the state the token was read in joins contexts with other tokens, a blank before a word: the word is a
      * token of its own in an HTML attribute; tree-sitter does not join such states) */
@@ -560,7 +560,15 @@ int Parser.token_for(int head, int position, int token_id) {
         tokens.push(Token(position, extra_end, position, position, position, -1, stack.scan[head], stack.scan[head]));
         return tokens.size() - 1;
     }
-    return read_token(head, position, table.valid_id[state]);
+    int token_id = read_token(head, position, table.valid_id[state]);
+    if (tokens[token_id].term == 0 && lexer.nul_term >= 0 && !has_action(state, 0) && has_action(state, lexer.nul_term)) {
+        /* tree-sitter's lexer sees the character 0 at the end of the text: where the text may not end but that character
+         * may come, it is an empty token there (it ends the last statement of a Go file without a line break) */
+        Token end = tokens[token_id];
+        tokens.push(Token(position, lexer.nul_term, end.start, end.stop, end.examined, end.valid, end.scan_from, end.scan_to));
+        return tokens.size() - 1;
+    }
+    return token_id;
 }
 
 /* A token on which `state` reduces, if that one reduction, to an extra (a whole comment was read), is all it does on
@@ -817,7 +825,17 @@ bool Parser.can_reuse(int node, int position, int state) {
         return false;
     }
     int leaf_symbol = tree.node_symbol[leaf];
-    if (!is_extra) {
+    if (is_extra) {
+        /* an extra may start anywhere, but where the grammar itself wants its first token that one wins: the line
+         * break that ends an ini comment is no blank line */
+        if (symbol < lang.term_count) {
+            if (has_action(state, symbol)) {
+                return false;
+            }
+        } else if (single_action_kind(state, leaf_symbol) != GRV_lr.SHIFT || single_action_kind(tree.state_in[node], leaf_symbol) != GRV_lr.SHIFT || single_action_argument(state, leaf_symbol) != single_action_argument(tree.state_in[node], leaf_symbol)) {
+            return false;
+        }
+    } else {
         /* what the table does with the node's first token here decides: shift (then the node needs a goto),
          * or one reduction (done first, then the node is looked at again); anything else is not reusable */
         int kind = single_action_kind(state, leaf_symbol);
@@ -872,9 +890,24 @@ int Parser.reuse_candidate(int position, int state) {
     return -1;
 }
 
+/* The state the parser was in after the last token of `node`, or -1 if that is not certain. Everything that ends with
+ * that token was reduced on the token after it, which was read in this state. */
+int Parser.state_after(int node) {
+    int current = node;
+    while (tree.kid_count[current] > 0) {
+        current = tree.kids[tree.kid_at[current] + tree.kid_count[current] - 1];
+    }
+    if (tree.node_symbol[current] >= table.lang.term_count || tree.state_in[current] < 0 || single_action_kind(tree.state_in[current], tree.node_symbol[current]) != GRV_lr.SHIFT) {
+        return -1;
+    }
+    return single_action_argument(tree.state_in[current], tree.node_symbol[current]);
+}
+
 void Parser.try_reuse() {
     int head = next_head[0];
     int position = next_position[0];
+    // where a parse from scratch would have read the token at `position`, if it is not the state of `head`
+    int read_state = -1;
     while (true) {
         settle_at(head);
         int state = stack.state[head];
@@ -884,6 +917,12 @@ void Parser.try_reuse() {
             continue;
         }
         reuse_head = head;
+        if (carried_token < 0 && read_state >= 0) {
+            int token_id = read_token(head, position, table.valid_id[read_state]);
+            if (has_action(state, tokens[token_id].term)) {
+                carried_token = token_id;
+            }
+        }
         int node = reuse_candidate(position, state);
         if (node < 0) {
             break;
@@ -911,6 +950,9 @@ void Parser.try_reuse() {
         position = position + tree.total(node);
         carried_token = -1;
         tokens = [];
+        if (!is_extra) {
+            read_state = state_after(node);
+        }
         if (is_tracing) {
             trace.push("reuse symbol " + str(symbol) + " at " + str(position) + " total " + str(tree.total(node)) + " state " + str(state) + " -> " + str(target) + " flags " + str(tree.flags[node]));
         }
@@ -948,6 +990,21 @@ void Parser.finish_as_error(int head, int position) {
 
 bool Parser.is_error_top(int head) {
     return stack.extra[head] == 1 && tree.node_symbol[stack.node[head]] == table.lang.error_symbol;
+}
+
+/* The scanner state to go on with after an ERROR over what is above the entry `under`, the token of the version `head`
+ * at `position` being the one `under` waits for: the state before the ERROR, if that gives the same token. What the
+ * scanner opened inside it would otherwise stay open for the rest of the text (a quote typed in a line of Python), and
+ * no node after it could be reused. */
+int Parser.scan_after_error(int head, int under, int position) {
+    int valid = table.valid_id[stack.state[under]];
+    if (stack.scan[head] != stack.scan[under]) {
+        Token before = tokens[read_token(under, position, valid)];
+        if (before.term == dead_term && before.start == dead_start && before.stop == dead_stop) {
+            return stack.scan[under];
+        }
+    }
+    return stack.scan[head];
 }
 
 void Parser.recover() {
@@ -994,6 +1051,7 @@ void Parser.recover() {
                     above.reverse();
                     top = push_error(current, above, stack.state[current], stack.scan[head]);
                 }
+                stack.scan[top] = scan_after_error(head, current, position);
                 next_head.push(top);
                 next_position.push(position);
                 next_dyn.push(0);

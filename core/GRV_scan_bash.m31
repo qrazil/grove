@@ -8,8 +8,7 @@
  *
  * The original jumps between its last four parts with `goto`; here they are methods called from
  * `run_tail`, and FALL_THROUGH is "this part does not apply, go on with the next one". Two flags the original
- * saves but never uses (`ext_was_in_double_quote`, `ext_saw_outside_quote`) are left out. The error recovery
- * token is never valid in grove, so it is not asked about.
+ * saves but never uses (`ext_was_in_double_quote`, `ext_saw_outside_quote`) are left out.
  *
  * Token indices are the order of the grammar's `externals`, below. */
 
@@ -42,6 +41,7 @@ pub const int HEREDOC_ARROW = 23;
 pub const int HEREDOC_ARROW_DASH = 24;
 pub const int NEWLINE = 25;
 pub const int OPENING_PAREN = 26;
+pub const int ERROR_RECOVERY = 28;
 pub const int TOKEN_COUNT = 29;
 const int NO_TOKEN = -1;
 const int FALL_THROUGH = -2;
@@ -109,13 +109,15 @@ pub void BashScanner.restore(bytes state) {
 }
 
 pub int BashScanner.scan(GRV_scan.ScanLexer lexer, List<bool> valid) {
-    if (valid[CONCAT]) {
+    // where everything is valid the insides of things are not looked for: a regex would run on for pages
+    bool is_error_recovery = valid[ERROR_RECOVERY];
+    if (valid[CONCAT] && !is_error_recovery) {
         int glued = scan_concat(lexer, valid);
         if (glued != FALL_THROUGH) {
             return glued;
         }
     }
-    if (valid[IMMEDIATE_DOUBLE_HASH] && lexer.lookahead() == '#') {
+    if (valid[IMMEDIATE_DOUBLE_HASH] && !is_error_recovery && lexer.lookahead() == '#') {
         // two # with no } after
         lexer.mark_end();
         lexer.advance(false);
@@ -127,7 +129,7 @@ pub int BashScanner.scan(GRV_scan.ScanLexer lexer, List<bool> valid) {
             }
         }
     }
-    if (valid[EXPANSION_SIGN_HASH] && is_expansion_sign(lexer.lookahead())) {
+    if (valid[EXPANSION_SIGN_HASH] && !is_error_recovery && is_expansion_sign(lexer.lookahead())) {
         return scan_expansion_sign(lexer);
     }
     if (valid[EMPTY_VALUE]) {
@@ -138,17 +140,17 @@ pub int BashScanner.scan(GRV_scan.ScanLexer lexer, List<bool> valid) {
     }
     if (heredocs.size() > 0) {
         Heredoc heredoc = heredocs[heredocs.size() - 1];
-        if ((valid[HEREDOC_BODY_BEGINNING] || valid[SIMPLE_HEREDOC_BODY]) && !heredoc.is_started) {
+        if ((valid[HEREDOC_BODY_BEGINNING] || valid[SIMPLE_HEREDOC_BODY]) && !heredoc.is_started && !is_error_recovery) {
             return scan_heredoc_content(lexer, HEREDOC_BODY_BEGINNING, SIMPLE_HEREDOC_BODY);
         }
         if (valid[HEREDOC_END] && is_heredoc_end(heredoc, lexer)) {
             heredocs.pop();
             return HEREDOC_END;
         }
-        if (valid[HEREDOC_CONTENT] && heredoc.is_started) {
+        if (valid[HEREDOC_CONTENT] && heredoc.is_started && !is_error_recovery) {
             return scan_heredoc_content(lexer, HEREDOC_CONTENT, HEREDOC_END);
         }
-        if (valid[HEREDOC_START]) {
+        if (valid[HEREDOC_START] && !is_error_recovery) {
             return scan_heredoc_start(heredoc, lexer);
         }
     }
@@ -157,6 +159,9 @@ pub int BashScanner.scan(GRV_scan.ScanLexer lexer, List<bool> valid) {
         if (tested != FALL_THROUGH) {
             return tested;
         }
+    }
+    if (is_error_recovery) {
+        return NO_TOKEN;
     }
     if ((valid[VARIABLE_NAME] || valid[FILE_DESCRIPTOR] || valid[HEREDOC_ARROW]) && !valid[REGEX_NO_SLASH]) {
         return scan_name(lexer, valid);

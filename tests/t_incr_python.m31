@@ -130,6 +130,16 @@ str python_source(int count) {
     return one.repeat(count);
 }
 
+// `sign` typed in the middle of many rows: how many bytes of the text no old node was reused for
+int bytes_read(GRV_lexer.Lexer lexer, str before, str sign, str after) {
+    int place = before.size();
+    GRV_tree.Tree tree = GRV_glr.parse(lexer, before + after);
+    GRV_edit.apply(tree, place, place, place + sign.size());
+    GRV_glr.Parser parser = GRV_glr.begin(lexer, before + sign + after, Option<GRV_tree.Tree>.Some(tree));
+    parser.has_finished_after(9223372036854775807);
+    return before.size() + sign.size() + after.size() - parser.reused_bytes;
+}
+
 exercise(check, "python", "tests/data/python/grammar.json", python_source(20), 31, ["", " ", "\n", "1", "x", "\"", "'''", "(", ")", ":", "    ", "\n    ", "f\"{", "}", "#"], ["", "1", "22", "0", "x1"]);
 match (lexer_of("tests/data/python/grammar.json")) {
     case None: {
@@ -142,6 +152,9 @@ match (lexer_of("tests/data/python/grammar.json")) {
             GRV_tree.Tree tree = GRV_glr.parse(lexer, source);
             check.ok("an augmented assignment: " + source.trim(), !tree.has_errors() && tree.sexp().contains("(augmented_assignment"));
         }
+        // the scanner's open string goes with the ERROR it is in, or no row after it could be reused
+        int read = bytes_read(lexer, "x = [\n" + "    (0x52D, 'M', 'a'),\n".repeat(200) + "    (0", "\"", "x52D, 'M', 'a'),\n" + "    (0x52D, 'M', 'a'),\n".repeat(200) + "]\n");
+        check.ok("a quote typed in a row is an error of that row, bytes read again: " + str(read), read < 500);
     }
 }
 check.finish();
