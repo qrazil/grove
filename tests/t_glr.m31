@@ -76,7 +76,7 @@ check.eq_str("and on the left too", parse_to_shape("expr", "1*2-3"), "(program (
 check.eq_str("right associative", parse_to_shape("expr", "1^2^3"), "(program (binary (number) (binary (number) (number))))");
 check.eq_str("whitespace is an extra", parse_to_shape("expr", " 1 -\n 2 "), "(program (binary (number) (number)))");
 check.eq_str("a missing operand leaves an ERROR", parse_to_shape("expr", "1-"), "errors: (ERROR (number))");
-check.eq_str("an unknown character is skipped inside an ERROR", parse_to_shape("expr", "1 + 2"), "errors: (program (number) (ERROR))");
+check.eq_str("an unknown character is skipped inside an ERROR, and the parse starts again after it", parse_to_shape("expr", "1 + 2"), "errors: (program (ERROR (number) (ERROR)) (number))");
 check.eq_str("dynamic precedence picks a", parse_to_shape("dyn_a", "x;"), "(program (a))");
 check.eq_str("dynamic precedence picks b", parse_to_shape("dyn_b", "x;"), "(program (b))");
 check.eq_str("equal dynamic precedence: the tree that sorts first (rule a) wins, as ts_subtree_compare decides", parse_to_shape("dyn_tie", "x;"), "(program (a))");

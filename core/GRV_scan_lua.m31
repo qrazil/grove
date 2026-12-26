@@ -88,18 +88,20 @@ bool LuaScanner.can_scan_comment_content(GRV_scan.ScanLexer lexer) {
 }
 
 pub int LuaScanner.scan(GRV_scan.ScanLexer lexer, List<bool> valid) {
-    if (valid[STRING_END] && can_scan_block_end(lexer)) {
+    // in error recovery everything is valid and nothing is known to be open: looking for its end would read the whole text
+    bool is_open = !(valid[STRING_CONTENT] && valid[COMMENT_CONTENT]);
+    if (is_open && valid[STRING_END] && can_scan_block_end(lexer)) {
         reset();
         return STRING_END;
     }
-    if (valid[STRING_CONTENT] && can_scan_block_content(lexer)) {
+    if (is_open && valid[STRING_CONTENT] && can_scan_block_content(lexer)) {
         return STRING_CONTENT;
     }
-    if (valid[COMMENT_END] && ending_char == 0 && can_scan_block_end(lexer)) {
+    if (is_open && valid[COMMENT_END] && ending_char == 0 && can_scan_block_end(lexer)) {
         reset();
         return COMMENT_END;
     }
-    if (valid[COMMENT_CONTENT] && can_scan_comment_content(lexer)) {
+    if (is_open && valid[COMMENT_CONTENT] && can_scan_comment_content(lexer)) {
         return COMMENT_CONTENT;
     }
     while (is_space(lexer.lookahead())) {

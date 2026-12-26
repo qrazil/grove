@@ -46,6 +46,8 @@ pub type Lexer {
     pub bool has_external_token = false;
     pub Option<GRV_scan.Scanner> scanner = Option<GRV_scan.Scanner>.None;
     pub int dfa_states = 0;
+    /// the valid set error recovery reads a token with
+    pub int any_valid = -1;
     List<int> term_start = [];
     List<List<int>> sets = [];
     List<int> accept = [];
@@ -115,6 +117,30 @@ bool Lexer.is_better(int left, int right) {
         return implicit_precedence(left) > implicit_precedence(right);
     }
     return left < right;
+}
+
+/* Is `term` the inside of something (of a string, a comment, an element): a token that follows another without a blank,
+ * or one that can start with most of the signs other tokens are made of. Where nothing is known about the text
+ * (error recovery) such a token would swallow what the others should find. */
+bool Lexer.is_content(int term) {
+    if (lang.has_flag(term, GRV_lang.F_IMMEDIATE)) {
+        return true;
+    }
+    if (term_start[term] < 0 || lang.has_flag(term, GRV_lang.F_SKIP)) {
+        return false;
+    }
+    str signs = ",;()[]{}";
+    int found = 0;
+    List<int> members = closure([term_start[term]]);
+    for (int index in 0 .. signs.size()) {
+        for (int member in members) {
+            if (nfa.kind[member] == GRV_regex.N_CLASS && nfa.classes.is_member(nfa.arg[member], signs.byte_at(index))) {
+                found = found + 1;
+                break;
+            }
+        }
+    }
+    return found * 2 > signs.size();
 }
 
 /* The closure of the starts of the non-immediate terminals valid for `valid`. */
@@ -498,6 +524,14 @@ pub Lexer make(GRV_lr.Table table) {
         }
         range_at = range_at + 2;
     }
+    List<int> every = [];
+    for (int term in 1 .. lang.term_count) {
+        if (!lexer.is_content(term)) {
+            every.push(term);
+        }
+    }
+    lexer.any_valid = table.valid_sets.size();
+    table.valid_sets.push(every);
     return lexer;
 }
 

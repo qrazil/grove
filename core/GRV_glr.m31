@@ -21,8 +21,10 @@
  *
  * Errors: when every version is stuck, the parser looks at most 16 entries down
  * the stack for a state that accepts the token and wraps what lies above it in an
- * ERROR node (an extra, so the stack stays valid); if there is none it wraps the
- * token itself and goes on; at the end of input it wraps the whole stack. The
+ * ERROR node (an extra, so the stack stays valid); if there is none it adds the
+ * token to an ERROR on top of the stack and tries the next one, read as any token of
+ * the language and not only as one the state knows. At the end of input it wraps the
+ * whole stack, and so it does when the parse has made far too many nodes. The
  * tree always has a root. This is a first version of what docs/SPEC.md section 8
  * describes: no MISSING tokens, no cost comparison of versions. */
 
@@ -36,6 +38,10 @@ import timer;
 const int MAX_STATES = 6;
 const int MAX_VERSIONS = 64;
 const int RECOVERY_DEPTH = 16;
+/* A parse that makes more nodes than this (a file of real text has about one per byte) is broken off: garbage must not
+ * use up the memory of the program the parser runs in. */
+const int NODES_AT_LEAST = 500000;
+const int NODES_PER_BYTE = 8;
 // how many empty tokens recovery skips at one position before it skips a character
 const int EMPTY_SKIPS = 100;
 
@@ -132,7 +138,6 @@ pub type Parser {
     int carried_token = -1;
     int done_head = -1;
     int done_dyn = 0;
-    int furthest = 0;
     int dead_head = -1;
     int dead_position = 0;
     int dead_term = 0;
@@ -143,6 +148,9 @@ pub type Parser {
     int dead_scan = 0;
     int stuck_position = -1;
     int stuck_count = 0;
+    /* the last token was skipped: the state on the stack says nothing about the text here, so tokens are read as recovery
+     * reads them until one fits a state on the stack (tree-sitter's error state) */
+    bool is_lost = false;
     bool is_reusing = false;
     List<int> cursor_node = [];
     List<int> cursor_position = [];
@@ -156,6 +164,8 @@ pub type Parser {
     /// the most work items (a lexed token with one action each, a reduction) one round has handled, and the rounds run: the unit a tick's budget is spent in
     pub int max_round_work = 0;
     pub int rounds_run = 0;
+    // the size of the tree's arena at which the parse is broken off
+    pub int node_limit;
     pub bool is_tracing = false;
     pub List<str> trace = [];
 }
@@ -478,15 +488,11 @@ void Parser.note_dead(int head, int position, int term, int start, int stop, int
             dead_scan = tree.scan_id(lexer.save_scanner());
         }
     }
-    if (start > furthest) {
-        furthest = start;
-    }
 }
 
 /* The token at `position` for the version `head`, as an index in `tokens`: one read before in this round by a
- * version with the same scanner state and valid tokens, or a new one. */
-int Parser.read_token(int head, int position) {
-    int valid = table.valid_id[stack.state[head]];
+ * version with the same scanner state and the same set of tokens to choose from, or a new one. */
+int Parser.read_token(int head, int position, int valid) {
     int scan_from = stack.scan[head];
     for (int index in 0 .. tokens.size()) {
         if (tokens[index].position == position && tokens[index].valid == valid && tokens[index].scan_from == scan_from) {
@@ -551,11 +557,11 @@ void Parser.process(int index) {
     }
     int token_id = work_token[index];
     if (token_id < 0) {
-        token_id = read_token(head, position);
+        token_id = read_token(head, position, table.valid_id[state]);
     } else if (tokens[token_id].valid != table.valid_id[state] && !has_action(state, tokens[token_id].term)) {
         /* the state the token was read in joins contexts with other tokens (a blank before a word: the word is a
          * token of its own in an HTML attribute); tree-sitter does not join such states */
-        token_id = read_token(head, position);
+        token_id = read_token(head, position, table.valid_id[state]);
     }
     Token token = tokens[token_id];
     int term = token.term;
@@ -621,9 +627,6 @@ void Parser.process(int index) {
             tree.scan_out[leaf] = shift_scan;
             for (int member in 0 .. heads.size()) {
                 queue_next(stack.push(argument, heads[member], leaf, false, shift_scan, 0), stop, dyns[member]);
-            }
-            if (stop > furthest) {
-                furthest = stop;
             }
         } else if (kind == GRV_lr.REDUCE) {
             List<int> tops = [];
@@ -776,7 +779,7 @@ bool Parser.can_reuse(int node, int position, int state) {
     }
     int token_id = carried_token;
     if (token_id < 0) {
-        token_id = read_token(reuse_head, position);
+        token_id = read_token(reuse_head, position, table.valid_id[state]);
     }
     reuse_token = token_id;
     Token token = tokens[token_id];
@@ -869,43 +872,69 @@ int Parser.push_error(int under, List<int> children, int under_state, int scan_i
     return entry;
 }
 
+// ends the parse with one ERROR over everything on the stack of `head` and the text after `position`, where it stands
+void Parser.finish_as_error(int head, int position) {
+    List<int> everything = [];
+    int current = head;
+    while (current >= 0 && stack.node[current] >= 0) {
+        everything.push(stack.node[current]);
+        current = stack.parent[current];
+    }
+    everything.reverse();
+    if (position < text.size()) {
+        everything.push(tree.add_token(0, 0, text.size() - position, 0, 0));
+    }
+    int node = tree.add_node(table.lang.error_symbol, -1, everything, GRV_tree.FLAG_ERROR, 0);
+    tree.size[node] = text.size() - tree.padding[node];
+    tree.root = node;
+    is_done = true;
+}
+
+bool Parser.is_error_top(int head) {
+    return stack.extra[head] == 1 && tree.node_symbol[stack.node[head]] == table.lang.error_symbol;
+}
+
 void Parser.recover() {
     recoveries = recoveries + 1;
     int head = dead_head;
     int position = dead_position;
     GRV_lang.Lang lang = table.lang;
+    if (dead_term < 0) {
+        // none of the tokens the state knows: the text may still be one of the others, as in tree-sitter
+        Token token = tokens[read_token(head, position, lexer.any_valid)];
+        dead_term = token.term;
+        dead_start = token.start;
+        dead_stop = token.stop;
+        dead_examined = token.examined;
+        dead_scan = token.scan_to;
+    }
     /* An external token can be empty (Python's dedent): skipping it only moves the scanner's state on, and when
      * that does not change either, or this has gone on for long, the same token would come again for ever. */
     bool is_looping = dead_stop <= position && dead_term != 0 && (dead_scan == stack.scan[head] || (stuck_position == dead_start && stuck_count >= EMPTY_SKIPS));
-    if (dead_term == 0 || (is_looping && position >= text.size())) {
-        // end of input: everything on the stack is one ERROR
-        List<int> everything = [];
-        int current = head;
-        while (current >= 0 && stack.node[current] >= 0) {
-            everything.push(stack.node[current]);
-            current = stack.parent[current];
-        }
-        everything.reverse();
-        int node = tree.add_node(lang.error_symbol, -1, everything, GRV_tree.FLAG_ERROR, 0);
-        tree.size[node] = text.size() - tree.padding[node];
-        tree.root = node;
-        is_done = true;
-        return;
-    }
     if (stuck_position == dead_start) {
         stuck_count = stuck_count + 1;
     } else {
         stuck_position = dead_start;
         stuck_count = 0;
     }
-    if (dead_term > 0 && stuck_count < 3) {
+    int reach = RECOVERY_DEPTH;
+    if (dead_term == 0) {
+        // the end of the text fits after an ERROR; nothing is left out to make it fit
+        reach = 0;
+        if (is_error_top(head)) {
+            reach = 1;
+        }
+    }
+    if (dead_term >= 0 && stuck_count < 3) {
         int current = stack.parent[head];
-        int depth = 0;
         List<int> above = [stack.node[head]];
-        while (current >= 0 && stack.node[current] >= 0 && depth < RECOVERY_DEPTH) {
+        while (current >= 0 && above.size() <= reach) {
             if (stack.extra[current] == 0 && has_action(stack.state[current], dead_term)) {
-                above.reverse();
-                int top = push_error(current, above, stack.state[current], stack.scan[head]);
+                int top = head;
+                if (above.size() > 1 || !is_error_top(head)) {
+                    above.reverse();
+                    top = push_error(current, above, stack.state[current], stack.scan[head]);
+                }
                 next_head.push(top);
                 next_position.push(position);
                 next_dyn.push(0);
@@ -913,8 +942,11 @@ void Parser.recover() {
             }
             above.push(stack.node[current]);
             current = stack.parent[current];
-            depth = depth + 1;
         }
+    }
+    if (dead_term == 0 || (is_looping && position >= text.size())) {
+        finish_as_error(head, position);
+        return;
     }
     // skip the token (a character if the token leads nowhere): it becomes part of an ERROR
     if (is_looping) {
@@ -929,13 +961,14 @@ void Parser.recover() {
     tree.scan_in[skipped] = stack.scan[head];
     tree.scan_out[skipped] = dead_scan;
     int top = head;
-    if (stack.extra[head] == 1 && tree.has_flag(stack.node[head], GRV_tree.FLAG_ERROR) && tree.production[stack.node[head]] == -1 && tree.node_symbol[stack.node[head]] == lang.error_symbol) {
-        List<int> grown = tree.children(stack.node[head]);
-        grown.push(skipped);
-        top = push_error(stack.parent[head], grown, stack.state[stack.parent[head]], dead_scan);
+    if (is_error_top(head)) {
+        // the only version left holds this ERROR, and no published tree does: it may grow where it is
+        tree.grow(stack.node[head], skipped);
+        stack.scan[head] = dead_scan;
     } else {
         top = push_error(head, [skipped], stack.state[head], dead_scan);
     }
+    is_lost = true;
     next_head.push(top);
     next_position.push(dead_stop);
     next_dyn.push(0);
@@ -1008,8 +1041,21 @@ void Parser.round() {
     if (stack.state.size() > stack_limit) {
         compact_stack();
     }
+    if (tree.arena_size() > node_limit) {
+        finish_as_error(next_head[0], next_position[0]);
+        return;
+    }
     tokens = [];
     carried_token = -1;
+    if (is_lost) {
+        is_lost = false;
+        dead_head = next_head.pop();
+        dead_position = next_position.pop();
+        dead_term = -1;
+        next_dyn.pop();
+        recover();
+        return;
+    }
     if (is_reusing && next_head.size() == 1 && done_head < 0) {
         try_reuse();
     }
@@ -1100,7 +1146,7 @@ pub Parser begin(GRV_lexer.Lexer lexer, str source, Option<GRV_tree.Tree> old) {
         }
     }
     tree.text_size = source.size();
-    Parser parser = Parser(lexer, tree, source, table);
+    Parser parser = Parser(lexer, tree, source, table, tree.arena_size() + NODES_AT_LEAST + NODES_PER_BYTE * source.size());
     parser.is_reusing = is_reusing;
     if (is_reusing) {
         parser.cursor_node.push(tree.root);

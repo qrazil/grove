@@ -215,6 +215,24 @@ int Tree.build(int symbol, int prod, List<int> children, int node_flags, int red
     return node_symbol.size() - 1;
 }
 
+/** Add `child` at the end of `node`, a node with children that no root and no other node holds yet (an ERROR that
+ * recovery is still filling). The children move to the end of the child list if others came after them, so a run
+ * of calls costs one push each. */
+pub void Tree.grow(int node, int child) {
+    if (kid_at[node] + kid_count[node] != kids.size()) {
+        int moved = kids.size();
+        for (int index in 0 .. kid_count[node]) {
+            kids.push(kids[kid_at[node] + index]);
+        }
+        kid_at[node] = moved;
+    }
+    kids.push(child);
+    kid_count[node] = kid_count[node] + 1;
+    size[node] = size[node] + total(child);
+    lookahead[node] = lookahead[child];
+    scan_out[node] = scan_out[child];
+}
+
 /** A node exactly as given, without the balancing or the derivations of add_node:
  * what `edit` and `compact` use to copy. */
 pub int Tree.add_raw(int symbol, int prod, List<int> children, int node_padding, int node_size, int node_lookahead, int node_flags, int depth) {
@@ -348,37 +366,13 @@ pub int Tree.arena_size() {
     return node_symbol.size();
 }
 
-int Tree.copy_into(Tree fresh, int node) {
-    List<int> copied = [];
-    for (int child in children(node)) {
-        copied.push(copy_into(fresh, child));
-    }
-    fresh.node_symbol.push(node_symbol[node]);
-    fresh.padding.push(padding[node]);
-    fresh.size.push(size[node]);
-    fresh.lookahead.push(lookahead[node]);
-    fresh.production.push(production[node]);
-    fresh.flags.push(flags[node]);
-    fresh.kid_at.push(fresh.kids.size());
-    fresh.kid_count.push(copied.size());
-    fresh.repeat_depth.push(repeat_depth[node]);
-    fresh.scan_in.push(scan_in[node]);
-    fresh.scan_out.push(scan_out[node]);
-    for (int child in copied) {
-        fresh.kids.push(child);
-    }
-    return fresh.node_symbol.size() - 1;
-}
-
 /** A new tree holding only what is reachable from the root of this one, in the same
  * shape: the way a long editing session gives back the nodes its old versions held. */
 pub Tree Tree.compact() {
-    Tree fresh = Tree(lang);
-    fresh.text_size = text_size;
-    fresh.scan_states = scan_states;
-    fresh.scan_ids = scan_ids;
-    fresh.root = copy_into(fresh, root);
-    return fresh;
+    Compactor compactor = begin_compact();
+    while (!compactor.did_step(1000000)) {
+    }
+    return compactor.fresh;
 }
 
 pub Compactor Tree.begin_compact() {
