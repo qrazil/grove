@@ -87,6 +87,11 @@ check.eq_str("group sequence", caps(json, "[1, true, 2]", "(array ((number) @a (
 check.eq_str("plus", caps(json, "[1, 2, 3]", "(array (number)+ @n)"), "n=1,n=2,n=3");
 check.eq_str("optional", caps(json, "[1]", "(array (number) @n (true)? @t)"), "n=1");
 check.eq_str("star none", caps(json, "[]", "(array (number)* @n)"), "");
+// (as nvim answers: one match for a run, as long as it can be, and shorter ones only where they add something)
+str notes = "[\n// a\n// b\n// c\n1]";
+check.eq_str("what follows a run is taken out of it too", caps(json, notes, "(array (comment)+ @n (comment) @m)"), "n=// a,n=// b,m=// b,m=// c");
+check.eq_str("a predicate is asked about the whole run", caps(json, notes, "(array (comment)+ @n (number) (#match? @n \"c\"))"), "");
+check.eq_str("or about a run that ends earlier", caps(json, notes, "(array (comment)+ @n (#match? @n \"a\"))"), "n=// a");
 // anchors
 check.eq_str("first child anchor", caps(json, "[1, 2, 3]", "(array . (number) @n)"), "n=1");
 check.eq_str("last child anchor", caps(json, "[1, 2, 3]", "(array (number) @n .)"), "n=3");

@@ -57,6 +57,12 @@ const int Q_ONE = 0;
 const int Q_OPTIONAL = 1;
 const int Q_STAR = 2;
 const int Q_PLUS = 3;
+/// the captures the shorter matches of one run of a repeated item may have together (see Run.add_run)
+const int MAX_SHORTER_CAPTURES = 50000;
+/// what the runs of one pattern under one node may take together, in children and captures, before no further run is begun
+const int MAX_RUN_WORK = 1000000;
+const int AROUND_KEY = 4294967296;
+const int KEPT_EVERY = 64;
 
 /// A capture found by `run`.
 pub type Found {
@@ -639,12 +645,12 @@ type View {
     List<str> supers;
 }
 
-/// A capture inside a match: the capture id, the range and the type names of the ancestors.
+/// A capture inside a match: the capture id, the range and the row of `Run.around_type` of the node around it.
 type Cap {
     int capture;
     int start;
     int stop;
-    List<str> ancestors;
+    int around;
     str type_name;
     int node;
 }
@@ -663,6 +669,68 @@ type Run {
     Map<int, List<View>> kid_cache = {};
     // the supertypes the query names
     Map<str, bool> super_names = {};
+    // of the pattern being matched: whether it has predicates, and the children and captures its runs took
+    bool has_predicates = false;
+    int run_work = 0;
+    // the hidden nodes `collect` is inside of, and the supertypes seen on the way to each
+    List<int> held = [];
+    List<List<str>> held_supers = [];
+    /* The types of the nodes around a node, for the predicates that ask: a row for each node that has something inside, with
+     * the row of the node around it (-1: none) and how many there are up to it. */
+    List<str> around_type = [];
+    List<int> around_up = [];
+    List<int> around_depth = [];
+    // what `is_inside` found out: predicate * AROUND_KEY + row -> the answer
+    Map<int, bool> known_inside = {};
+}
+
+/// A row of `around_type` for a node of the type `type_name` inside the row `outer`.
+int Run.add_around(int outer, str type_name) {
+    if (!query.needs_ancestors) {
+        return -1;
+    }
+    around_type.push(type_name);
+    around_up.push(outer);
+    if (outer < 0) {
+        around_depth.push(1);
+    } else {
+        around_depth.push(around_depth[outer] + 1);
+    }
+    return around_type.size() - 1;
+}
+
+bool Run.is_wanted_around(int predicate, int row) {
+    List<str> arguments = query.predicate_arguments[predicate];
+    for (int index in 1 .. arguments.size()) {
+        if (arguments[index] == around_type[row]) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/* Is one of the types the predicate names among those from `row` outwards. In a deep tree every node asks about the same
+ * long way out, so the answer is kept at some of the rows. */
+bool Run.is_inside(int predicate, int row) {
+    List<int> passed = [];
+    bool is_found = false;
+    int current = row;
+    while (current >= 0 && !is_found) {
+        if (around_depth[current] % KEPT_EVERY == 0) {
+            int key = predicate * AROUND_KEY + current;
+            if (known_inside.contains(key)) {
+                is_found = known_inside.get(key).or(false);
+                break;
+            }
+            passed.push(key);
+        }
+        is_found = is_wanted_around(predicate, current);
+        current = around_up[current];
+    }
+    for (int key in passed) {
+        known_inside.set(key, is_found);
+    }
+    return is_found;
 }
 
 // whether a visible node is what the pattern's `wanted` names: its own type, or a supertype it sits under
@@ -694,48 +762,86 @@ bool Run.is_named(View view) {
     return lang.is_named(tree.node_symbol[view.node]);
 }
 
-// the visible children of `parent`, hidden nodes replaced by theirs
-void Run.collect(int parent, int parent_start, int inherited, List<str> inherited_supers, List<View> out, int from, int last) {
+/* The visible children of `view` that meet the bytes [from, last], hidden nodes replaced by theirs. The hidden nodes on the
+ * way to the place are kept in `held`, five numbers each: how deep they go is the text's business. */
+void Run.collect(View view, List<View> out, int from, int last) {
+    int parent = view.node;
+    int inherited = -1;
+    List<str> supers = no_supers;
+    bool has_supers = super_names.size() > 0;
+    int first = tree.kid_at[parent];
+    int count = tree.kid_count[parent];
     int production_id = tree.production[parent];
+    int child_index = 0;
     int child_number = 0;
-    int cursor = parent_start;
-    if (tree.kid_count[parent] > 0) {
-        cursor = parent_start - tree.padding[tree.kids[tree.kid_at[parent]]];
+    int cursor = view.start;
+    if (count > 0) {
+        cursor = view.start - tree.padding[tree.kids[first]];
     }
-    for (int child_index in 0 .. tree.kid_count[parent]) {
-        int kid = tree.kids[tree.kid_at[parent] + child_index];
-        int kid_start = cursor + tree.padding[kid];
-        cursor = kid_start + tree.size[kid];
-        if (cursor < from || kid_start > last) {
-            if (!tree.has_flag(kid, GRV_tree.FLAG_EXTRA) && production_id >= 0) {
-                child_number = child_number + 1;
+    while (true) {
+        if (child_index == count) {
+            if (held.size() == 0) {
+                return;
             }
+            inherited = held.pop();
+            cursor = held.pop();
+            child_number = held.pop();
+            child_index = held.pop();
+            parent = held.pop();
+            if (has_supers) {
+                supers = held_supers.pop();
+            }
+            first = tree.kid_at[parent];
+            count = tree.kid_count[parent];
+            production_id = tree.production[parent];
             continue;
         }
-        int field = -1;
-        int alias = -1;
-        if (!tree.has_flag(kid, GRV_tree.FLAG_EXTRA) && production_id >= 0) {
-            field = lang.step_field[lang.prod_start[production_id] + child_number];
-            alias = lang.step_alias[lang.prod_start[production_id] + child_number];
+        int kid = tree.kids[first + child_index];
+        child_index = child_index + 1;
+        int kid_start = cursor + tree.padding[kid];
+        cursor = kid_start + tree.size[kid];
+        int step = -1;
+        if (production_id >= 0 && !tree.has_flag(kid, GRV_tree.FLAG_EXTRA)) {
+            step = lang.prod_start[production_id] + child_number;
             child_number = child_number + 1;
         }
+        if (cursor < from || kid_start > last) {
+            continue;
+        }
         int use_field = inherited;
-        if (field >= 0) {
-            use_field = field;
-        }
-        bool is_visible = lang.is_visible(tree.node_symbol[kid]);
-        if (alias >= 0) {
-            is_visible = true;
-        }
-        if (is_visible) {
-            out.push(View(kid, kid_start, kid_start + tree.size[kid], alias, use_field, inherited_supers));
-        } else {
-            List<str> nested = inherited_supers;
-            if (super_names.size() > 0 && super_names.contains(lang.symbol_name[tree.node_symbol[kid]])) {
-                nested = inherited_supers.slice(0, inherited_supers.size());
-                nested.push(lang.symbol_name[tree.node_symbol[kid]]);
+        int alias = -1;
+        if (step >= 0) {
+            alias = lang.step_alias[step];
+            if (lang.step_field[step] >= 0) {
+                use_field = lang.step_field[step];
             }
-            collect(kid, kid_start, use_field, nested, out, from, last);
+        }
+        if (alias >= 0 || lang.is_visible(tree.node_symbol[kid])) {
+            out.push(View(kid, kid_start, cursor, alias, use_field, supers));
+        } else if (tree.kid_count[kid] > 0) {
+            if (child_index < count) {
+                // (there is nothing to come back for after the last child)
+                held.push(parent);
+                held.push(child_index);
+                held.push(child_number);
+                held.push(cursor);
+                held.push(inherited);
+                if (has_supers) {
+                    held_supers.push(supers);
+                }
+            }
+            if (has_supers && super_names.contains(lang.symbol_name[tree.node_symbol[kid]])) {
+                supers = supers.slice(0, supers.size());
+                supers.push(lang.symbol_name[tree.node_symbol[kid]]);
+            }
+            parent = kid;
+            inherited = use_field;
+            first = tree.kid_at[kid];
+            count = tree.kid_count[kid];
+            production_id = tree.production[kid];
+            child_index = 0;
+            child_number = 0;
+            cursor = kid_start - tree.padding[tree.kids[first]];
         }
     }
 }
@@ -749,7 +855,7 @@ List<View> Run.kids_of(View view) {
         }
     }
     List<View> out = [];
-    collect(view.node, view.start, -1, no_supers, out, 0, 9223372036854775807);
+    collect(view, out, 0, 9223372036854775807);
     kid_cache.set(view.node, out);
     return out;
 }
@@ -757,11 +863,11 @@ List<View> Run.kids_of(View view) {
 // only the children that meet the byte range [from, last]
 List<View> Run.kids_in(View view, int from, int last) {
     List<View> out = [];
-    collect(view.node, view.start, -1, no_supers, out, from, last);
+    collect(view, out, from, last);
     return out;
 }
 
-List<List<Cap>> Run.match_node(int pattern_node, View view, List<str> ancestors) {
+List<List<Cap>> Run.match_node(int pattern_node, View view, int around) {
     List<List<Cap>> none = no_bindings;
     int kind = query.node_kind[pattern_node];
     str type_name = type_of(view);
@@ -789,17 +895,17 @@ List<List<Cap>> Run.match_node(int pattern_node, View view, List<str> ancestors)
             if ((alternative_kind == K_NAMED || alternative_kind == K_ANON) && !is_type(query.node_name[alternative], type_name, view.supers)) {
                 continue;
             }
-            for (List<Cap> binding in match_node(alternative, view, ancestors)) {
+            for (List<Cap> binding in match_node(alternative, view, around)) {
                 out.push(binding);
             }
         }
-        return with_captures(pattern_node, view, ancestors, out);
+        return with_captures(pattern_node, view, around, out);
     } else if (kind == K_GROUP) {
         List<int> items = query.node_items[pattern_node];
         if (items.size() == 0) {
             return none;
         }
-        return with_captures(pattern_node, view, ancestors, match_node(query.item_node[items[0]], view, ancestors));
+        return with_captures(pattern_node, view, around, match_node(query.item_node[items[0]], view, around));
     }
     List<List<Cap>> bindings = [];
     if (query.node_items[pattern_node].size() == 0 && query.node_negated[pattern_node].size() == 0 && query.node_anchored_end[pattern_node] == 0) {
@@ -814,19 +920,13 @@ List<List<Cap>> Run.match_node(int pattern_node, View view, List<str> ancestors)
                 }
             }
         }
-        List<str> inner = ancestors;
-        if (query.needs_ancestors) {
-            inner = ancestors.slice(0, ancestors.size());
-            inner.push(type_name);
-        }
-        List<Cap> start_binding = [];
-        bindings = sequence(pattern_node, 0, kids, 0, start_binding, inner, -1, false, false);
+        bindings = sequence(pattern_node, 0, kids, 0, kids.size(), add_around(around, type_name), -1, false);
     }
-    return with_captures(pattern_node, view, ancestors, bindings);
+    return with_captures(pattern_node, view, around, bindings);
 }
 
 // add the captures of pattern node `pattern_node` for `view` to each binding
-List<List<Cap>> Run.with_captures(int pattern_node, View view, List<str> ancestors, List<List<Cap>> bindings) {
+List<List<Cap>> Run.with_captures(int pattern_node, View view, int around, List<List<Cap>> bindings) {
     List<int> captures = query.node_captures[pattern_node];
     if (captures.size() == 0) {
         return bindings;
@@ -835,82 +935,159 @@ List<List<Cap>> Run.with_captures(int pattern_node, View view, List<str> ancesto
     for (List<Cap> binding in bindings) {
         List<Cap> grown = clone_caps(binding);
         for (int capture in captures) {
-            grown.push(Cap(capture, view.start, view.stop, ancestors, type_of(view), view.node));
+            grown.push(Cap(capture, view.start, view.stop, around, type_of(view), view.node));
         }
         out.push(grown);
     }
     return out;
 }
 
-/* The children `kids` matched by the items of `pattern_node` from item `item_number`, children from index `from`.
- * `is_strict`: the child before `from` was matched by the wildcard `_`, and then an anchor does not skip anonymous
- * nodes either. */
-List<List<Cap>> Run.sequence(int pattern_node, int item_number, List<View> kids, int from, List<Cap> current, List<str> ancestors, int previous, bool is_repeating, bool is_strict) {
+/* The captures of the children `kids` matched by the items of `pattern_node` from item `item_number` on, a list for each
+ * match. The children are those from index `from`, `previous` is the one matched before, and the next one may not be behind
+ * `limit` (kids.size() for no limit). `is_strict`: `previous` was matched by the wildcard `_`, and then an anchor does not
+ * skip anonymous nodes either. It calls itself for the next item only: a query bounds that, not the text. */
+List<List<Cap>> Run.sequence(int pattern_node, int item_number, List<View> kids, int from, int limit, int around, int previous, bool is_strict) {
     List<int> items = query.node_items[pattern_node];
     List<List<Cap>> out = [];
     if (item_number == items.size()) {
+        if (limit < kids.size() && !has_predicates) {
+            return no_bindings;
+        }
         if (query.node_anchored_end[pattern_node] == 1) {
             for (int index in previous + 1 .. kids.size()) {
                 if (is_named(kids[index])) {
-                    return out;
+                    return no_bindings;
                 }
             }
         }
-        out.push(current);
+        out.push([]);
         return out;
     }
     int item = items[item_number];
     int quantifier = query.item_quantifier[item];
     bool is_anchored = query.item_anchored[item] == 1;
     str field = query.item_field[item];
-    // the matches without this item (or without one more round of it)
-    List<List<Cap>> shorter = [];
-    if (is_repeating || quantifier == Q_OPTIONAL || quantifier == Q_STAR) {
-        shorter = sequence(pattern_node, item_number + 1, kids, from, current, ancestors, previous, false, is_strict);
-    }
-    for (int index in from .. kids.size()) {
-        // an anchored item, and the next round of a repeated one, must follow at once
-        if ((is_anchored || is_repeating) && index > from && ((is_anchored && is_strict) || is_named(kids[index - 1]))) {
+    int wanted = query.item_node[item];
+    bool is_any = query.node_kind[wanted] == K_WILD_ANY;
+    int index = from;
+    while (index < kids.size() && index <= limit) {
+        // an anchored item must follow at once
+        if (is_anchored && index > from && (is_strict || is_named(kids[index - 1]))) {
             break;
         }
-        View kid = kids[index];
-        if (!has_field(field, kid)) {
-            continue;
+        List<List<Cap>> subs = no_bindings;
+        if (can_be(wanted, field, kids[index])) {
+            subs = match_node(wanted, kids[index], around);
         }
-        int wanted = query.item_node[item];
-        int wanted_kind = query.node_kind[wanted];
-        if ((wanted_kind == K_NAMED || wanted_kind == K_ANON) && (is_named(kid) != (wanted_kind == K_NAMED) || !is_type(query.node_name[wanted], type_of(kid), kid.supers))) {
-            continue;
-        }
-        for (List<Cap> sub in match_node(wanted, kid, ancestors)) {
-            List<Cap> joined = clone_caps(current);
-            for (Cap cap in sub) {
-                joined.push(cap);
-            }
-            if (quantifier == Q_STAR || quantifier == Q_PLUS) {
-                for (List<Cap> more in sequence(pattern_node, item_number, kids, index + 1, joined, ancestors, index, true, wanted_kind == K_WILD_ANY)) {
-                    out.push(more);
+        if (subs.size() > 0 && (quantifier == Q_STAR || quantifier == Q_PLUS)) {
+            // every match that starts further on in the run is part of one that starts here
+            index = add_run(out, pattern_node, item_number, kids, index, subs, around);
+        } else if (subs.size() > 0) {
+            for (List<Cap> rest in sequence(pattern_node, item_number + 1, kids, index + 1, kids.size(), around, index, is_any)) {
+                for (List<Cap> sub in subs) {
+                    out.push(joined(sub, rest));
                 }
             }
-            for (List<Cap> rest in sequence(pattern_node, item_number + 1, kids, index + 1, joined, ancestors, index, false, wanted_kind == K_WILD_ANY)) {
-                out.push(rest);
+        }
+        index = index + 1;
+    }
+    if (quantifier == Q_OPTIONAL || quantifier == Q_STAR) {
+        // of two matches that differ in an optional item, tree-sitter keeps the one with more captures
+        List<List<Cap>> all = not_covered(sequence(pattern_node, item_number + 1, kids, from, limit, around, previous, is_strict), out);
+        if (all.size() == 0) {
+            return out;
+        }
+        for (List<Cap> longer in out) {
+            all.push(longer);
+        }
+        return all;
+    }
+    return out;
+}
+
+/* Adds to `out` the matches in which the repeated item `item_number` begins with the child at `start` (its captures are
+ * `subs`); returns the last child the item can take from there. The item takes as many children as it can. A match in which
+ * it takes fewer has captures of its own only if the next item then takes one of the children left over, or if a predicate
+ * refuses the longer one, so of the shorter ones only those are looked at: tree-sitter drops the others too.
+ * (A pattern that has a run after an item that fits every child asks for a run from each child: MAX_RUN_WORK ends that.) */
+int Run.add_run(List<List<Cap>> out, int pattern_node, int item_number, List<View> kids, int start, List<List<Cap>> subs, int around) {
+    if (run_work > MAX_RUN_WORK) {
+        return start;
+    }
+    int item = query.node_items[pattern_node][item_number];
+    int wanted = query.item_node[item];
+    str field = query.item_field[item];
+    bool is_any = query.node_kind[wanted] == K_WILD_ANY;
+    bool is_strict = is_any && query.item_anchored[item] == 1;
+    // the children the item takes, with the ways each matches (nearly always one)
+    List<int> taken = [start];
+    List<List<List<Cap>>> ways = [subs];
+    int most_ways = subs.size();
+    int next = start + 1;
+    while (next < kids.size()) {
+        if (can_be(wanted, field, kids[next])) {
+            List<List<Cap>> more = match_node(wanted, kids[next], around);
+            if (more.size() > 0) {
+                taken.push(next);
+                ways.push(more);
+                if (more.size() > most_ways) {
+                    most_ways = more.size();
+                }
+                next = next + 1;
+                continue;
             }
         }
-    }
-    if (shorter.size() == 0) {
-        return out;
-    }
-    // of two matches that differ in an optional item, tree-sitter keeps the one with more captures
-    List<List<Cap>> all = [];
-    for (List<Cap> less in shorter) {
-        if (!is_covered(less, out)) {
-            all.push(less);
+        // only anonymous nodes may stand between two children of the run
+        if (is_strict || is_named(kids[next])) {
+            break;
         }
+        next = next + 1;
     }
-    for (List<Cap> longer in out) {
-        all.push(longer);
+    run_work = run_work + taken.size();
+    int last = taken.size() - 1;
+    bool has_shorter = has_predicates || item_number + 1 < query.node_items[pattern_node].size();
+    int spent = 0;
+    int length = last;
+    while (length >= 0 && (length == last || (has_shorter && spent < MAX_SHORTER_CAPTURES))) {
+        int limit = kids.size();
+        if (length < last) {
+            limit = taken[length + 1];
+        }
+        for (List<Cap> rest in sequence(pattern_node, item_number + 1, kids, taken[length] + 1, limit, around, taken[length], is_any)) {
+            for (int way in 0 .. most_ways) {
+                List<Cap> whole = [];
+                for (int round in 0 .. length + 1) {
+                    List<List<Cap>> choices = ways[round];
+                    List<Cap> chosen = choices[choices.size() - 1];
+                    if (way < choices.size()) {
+                        chosen = choices[way];
+                    }
+                    for (Cap cap in chosen) {
+                        whole.push(cap);
+                    }
+                }
+                for (Cap cap in rest) {
+                    whole.push(cap);
+                }
+                if (length < last) {
+                    spent = spent + whole.size();
+                }
+                run_work = run_work + whole.size();
+                out.push(whole);
+            }
+        }
+        length = length - 1;
     }
-    return all;
+    return taken[last];
+}
+
+// is it worth asking whether `kid` matches the pattern node `wanted` in the field `field`
+bool Run.can_be(int wanted, str field, View kid) {
+    if (!has_field(field, kid)) {
+        return false;
+    }
+    int kind = query.node_kind[wanted];
+    return (kind != K_NAMED && kind != K_ANON) || (is_named(kid) == (kind == K_NAMED) && is_type(query.node_name[wanted], type_of(kid), kid.supers));
 }
 
 List<str> Run.texts_of(List<Cap> binding, int capture) {
@@ -1052,19 +1229,10 @@ bool Run.is_predicate_true(int predicate, List<Cap> binding) {
             if (cap.capture != capture) {
                 continue;
             }
-            int lowest = 0;
             if (base == "has-parent?") {
-                lowest = cap.ancestors.size() - 1;
-            }
-            for (int level in lowest .. cap.ancestors.size()) {
-                if (level < 0) {
-                    continue;
-                }
-                for (int index in 1 .. arguments.size()) {
-                    if (arguments[index] == cap.ancestors[level]) {
-                        is_true = true;
-                    }
-                }
+                is_true = is_true || (cap.around >= 0 && is_wanted_around(predicate, cap.around));
+            } else {
+                is_true = is_true || is_inside(predicate, cap.around);
             }
         }
     } else {
@@ -1171,18 +1339,40 @@ bool Run.has_field(str field, View view) {
     return field == "" || (view.field >= 0 && lang.field_names[view.field] == field);
 }
 
-void Run.try_patterns(List<int> patterns, View view, List<str> ancestors) {
-    for (int pattern in patterns) {
-        if (!has_field(query.pattern_field[pattern], view)) {
+// the matches of `pattern` whose root is `view`
+void Run.try_pattern(int pattern, View view, int around) {
+    has_predicates = query.pattern_predicates[pattern].size() > 0;
+    run_work = 0;
+    for (List<Cap> binding in match_node(query.pattern_root[pattern], view, around)) {
+        emit(pattern, binding);
+    }
+}
+
+/* Every pattern at every node that meets [from, last], from `root` down, a node before what is inside it. `waiting` holds
+ * the nodes still to be done, the next one last: a text decides how deep its tree is, so this is a loop. */
+void Run.visit_all(View root, int from, int last) {
+    List<View> waiting = [root];
+    List<int> waiting_around = [-1];
+    while (waiting.size() > 0) {
+        View view = waiting.pop();
+        int around = waiting_around.pop();
+        visit(view, around);
+        List<View> kids = kids_in(view, from, last);
+        if (kids.size() == 0) {
             continue;
         }
-        for (List<Cap> binding in match_node(query.pattern_root[pattern], view, ancestors)) {
-            emit(pattern, binding);
+        int inner = add_around(around, type_of(view));
+        int index = kids.size() - 1;
+        while (index >= 0) {
+            waiting.push(kids[index]);
+            waiting_around.push(inner);
+            index = index - 1;
         }
     }
 }
 
-void Run.visit(View view, List<str> ancestors, int from, int last) {
+// every pattern at `view`
+void Run.visit(View view, int around) {
     str type_name = type_of(view);
     List<int> typed = query.by_type.get(type_name).or([]);
     if (view.supers.size() > 0) {
@@ -1204,58 +1394,97 @@ void Run.visit(View view, List<str> ancestors, int from, int last) {
             if (query.pattern_simple[pattern]) {
                 emit_simple(pattern, view, type_name, is_named_view);
             } else {
-                for (List<Cap> binding in match_node(query.pattern_root[pattern], view, ancestors)) {
-                    emit(pattern, binding);
-                }
+                try_pattern(pattern, view, around);
             }
         }
     }
-    try_patterns(query.unindexed, view, ancestors);
+    for (int pattern in query.unindexed) {
+        if (has_field(query.pattern_field[pattern], view)) {
+            try_pattern(pattern, view, around);
+        }
+    }
     if (query.sequences.size() > 0) {
         List<View> all = kids_of(view);
         if (all.size() > 0) {
-            run_sequences(all, ancestors, type_of(view));
-        }
-    }
-    List<View> kids = kids_in(view, from, last);
-    List<str> inner = ancestors;
-    if (query.needs_ancestors) {
-        inner = ancestors.slice(0, ancestors.size());
-        inner.push(type_of(view));
-    }
-    for (View kid in kids) {
-        if (kid.stop >= from && kid.start <= last) {
-            visit(kid, inner, from, last);
+            run_sequences(all, add_around(around, type_of(view)));
         }
     }
 }
 
 // patterns that are sequences of siblings, tried against the children of a node
-void Run.run_sequences(List<View> kids, List<str> ancestors, str parent_type) {
-    List<str> inner = ancestors.slice(0, ancestors.size());
-    inner.push(parent_type);
+void Run.run_sequences(List<View> kids, int around) {
     for (int pattern in query.sequences) {
-        List<Cap> empty = [];
-        for (List<Cap> binding in sequence(query.pattern_root[pattern], 0, kids, 0, empty, inner, -1, false, false)) {
+        has_predicates = query.pattern_predicates[pattern].size() > 0;
+        run_work = 0;
+        for (List<Cap> binding in sequence(query.pattern_root[pattern], 0, kids, 0, kids.size(), around, -1, false)) {
             emit(pattern, binding);
         }
     }
 }
 
-// does one of `matches` have every capture of `less`
-bool is_covered(List<Cap> less, List<List<Cap>> matches) {
-    for (List<Cap> more in matches) {
-        int found = 0;
-        for (Cap cap in more) {
-            if (found < less.size() && cap.capture == less[found].capture && cap.node == less[found].node) {
-                found = found + 1;
-            }
-        }
-        if (found == less.size()) {
-            return true;
+// does `more` have every capture of `less`
+bool is_covered(List<Cap> less, List<Cap> more) {
+    int found = 0;
+    for (Cap cap in more) {
+        if (found < less.size() && cap.capture == less[found].capture && cap.node == less[found].node) {
+            found = found + 1;
         }
     }
-    return false;
+    return found == less.size();
+}
+
+// those of `shorter` that no match of `longer` covers
+List<List<Cap>> not_covered(List<List<Cap>> shorter, List<List<Cap>> longer) {
+    if (longer.size() == 0) {
+        return shorter;
+    }
+    // only a match with the last node of the shorter one can cover it: node -> the longer matches that have it
+    Map<int, List<int>> having = {};
+    if (shorter.size() > 0) {
+        for (int index in 0 .. longer.size()) {
+            for (Cap cap in longer[index]) {
+                List<int> known = having.get(cap.node).or([]);
+                if (known.size() == 0) {
+                    having.set(cap.node, known);
+                }
+                if (known.size() == 0 || known[known.size() - 1] != index) {
+                    known.push(index);
+                }
+            }
+        }
+    }
+    List<List<Cap>> out = [];
+    for (List<Cap> less in shorter) {
+        // (one without captures is covered by any)
+        bool is_left = less.size() > 0;
+        if (is_left) {
+            for (int index in having.get(less[less.size() - 1].node).or([])) {
+                if (is_covered(less, longer[index])) {
+                    is_left = false;
+                    break;
+                }
+            }
+        }
+        if (is_left) {
+            out.push(less);
+        }
+    }
+    return out;
+}
+
+// the captures of `first`, then those of `second`
+List<Cap> joined(List<Cap> first, List<Cap> second) {
+    if (second.size() == 0) {
+        return first;
+    }
+    if (first.size() == 0) {
+        return second;
+    }
+    List<Cap> out = clone_caps(first);
+    for (Cap cap in second) {
+        out.push(cap);
+    }
+    return out;
 }
 
 List<Cap> clone_caps(List<Cap> caps) {
@@ -1273,11 +1502,10 @@ pub List<Found> run(Query query, GRV_tree.Tree tree, str text, int from, int las
     runner.find_supertypes();
     int root_start = tree.padding[tree.root];
     View root = View(tree.root, root_start, root_start + tree.size[tree.root], -1, -1, []);
-    List<str> ancestors = [];
-    runner.visit(root, ancestors, from, last);
+    runner.visit_all(root, from, last);
     if (query.sequences.size() > 0) {
         List<View> top = [root];
-        runner.run_sequences(top, ancestors, "");
+        runner.run_sequences(top, -1);
     }
     runner.found.sort();
     List<Found> out = [];

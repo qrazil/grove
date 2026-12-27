@@ -17,8 +17,14 @@
   `a | b | c`, or one pipeline of nine, had an ERROR root: the readings multiplied until the right one was dropped.
 - A sign typed and taken out again could leave an ERROR or another tree on valid text (JavaScript, TypeScript, C#, C, C++): a
   node of the last reading left was reused where another reading would have been.
+- A text that nests deep or has a long run no longer ends the program ("trap: stack overflow"): 3 400 comment rows in Go
+  or 5 000 chained calls in JavaScript were enough. Queries, edits and dumps go through a tree with a loop (SPEC 23); 20 000
+  levels or rows work with a stack of 128 KiB.
+- `(comment)+` over n siblings takes time and memory in proportion to n, not to its square: 800 comment rows in Go took
+  5.5 s to colour, now 4 ms. Where a predicate refuses a run, a match that starts inside the run no longer counts, as in tree-sitter.
+- `GRV_peg` gives up a text that nests too deep (`Tree.is_too_deep`).
 - JavaScript: a comment after a statement without `;` moved out of the statement when the text before it was reused.
-- `tests/stress.m31`: `typed`, `resume`, `abandon` and `loop`.
+- `tests/stress.m31`: `typed`, `resume`, `abandon` and `loop`; `tests/deep.m31`: the cost of deep and long texts.
 - **Tables of bash, dockerfile, lua, make, markdown_inline, xml and yaml changed**; cache format 3.
 
 ## 0.8.0 (the tick budget, objects, folds, indent, injections)

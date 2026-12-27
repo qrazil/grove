@@ -1,0 +1,116 @@
+/* What the editor asks, of texts that nest deep or have long runs: one line per file with the milliseconds each step took.
+ *
+ *   LANG_STACK_SIZE=131072 deep LANGUAGE PATH ...
+ *
+ * The steps: the first parse, the colours of 60 rows in the middle and of the whole text, a letter typed in the middle and
+ * taken out (with the reparse and the 60 rows again), folds, objects and the indent of the middle row. `same` says whether the
+ * colours after the undo are the ones from before. With a small stack a function that calls itself once per level of the
+ * text ends the program ("trap: stack overflow"); a thread has 1 MiB unless LANG_STACK_SIZE says otherwise.
+ *
+ * Not run by test.sh: a time is not a fixture. The queries are those of tests/data/queries, the tables come from tmp/cache. */
+
+import core.GRV_med;
+import io;
+import os;
+import timer;
+
+str read_or_empty(str path) {
+    match (io.read(path)) {
+        case Ok(str text): {
+            return text;
+        }
+        case Err(io.Error failure): {
+            return "";
+        }
+    }
+}
+
+// milliseconds since `began`, with one decimal
+str since(int began) {
+    int tenths = (timer.monotonic_ns() - began) / 100000;
+    return str(tenths / 10) + "." + str(tenths % 10);
+}
+
+// until the tree of the document is new and so are its layers
+void settle(GRV_med.Backend backend, int version) {
+    bool is_changing = true;
+    while (is_changing || backend.version(1) < version) {
+        is_changing = backend.did_tick(1000000);
+    }
+}
+
+str shown(List<GRV_med.Span> spans) {
+    List<str> parts = [];
+    for (GRV_med.Span span in spans) {
+        parts.push(span.capture + str(span.range.start_row) + ":" + str(span.range.start_col) + "-" + str(span.range.end_row) + ":" + str(span.range.end_col));
+    }
+    return parts.join(" ");
+}
+
+void ask(GRV_med.Backend backend, str language, str path) {
+    List<str> lines = read_or_empty(path).split("\n");
+    List<str> told = [];
+    int middle = lines.size() / 2;
+    int began = timer.monotonic_ns();
+    backend.parse(1, language, lines);
+    settle(backend, 1);
+    told.push("parse " + since(began));
+    // (asked twice: the first time tells the backend which rows want their injections)
+    backend.highlights(1, middle, middle + 60);
+    settle(backend, 1);
+    began = timer.monotonic_ns();
+    str before = shown(backend.highlights(1, middle, middle + 60));
+    told.push("rows " + since(began));
+    began = timer.monotonic_ns();
+    int count = backend.highlights(1, 0, lines.size()).size();
+    told.push("all " + since(began) + " (" + str(count) + ")");
+    settle(backend, 1);
+    List<str> changed = lines.slice(0, lines.size());
+    changed[middle] = "x" + changed[middle];
+    began = timer.monotonic_ns();
+    int version = backend.version(1);
+    backend.edit(1, GRV_med.Edit(middle, 0, middle, 0, middle, 1), changed);
+    settle(backend, version + 1);
+    backend.highlights(1, middle, middle + 60);
+    told.push("letter " + since(began));
+    began = timer.monotonic_ns();
+    version = backend.version(1);
+    backend.edit(1, GRV_med.Edit(middle, 0, middle, 1, middle, 0), lines);
+    settle(backend, version + 1);
+    str after = shown(backend.highlights(1, middle, middle + 60));
+    told.push("undo " + since(began));
+    began = timer.monotonic_ns();
+    count = backend.folds(1).size();
+    told.push("folds " + since(began) + " (" + str(count) + ")");
+    began = timer.monotonic_ns();
+    count = backend.objects(1, "function.outer", middle, 0).size();
+    told.push("objects " + since(began) + " (" + str(count) + ")");
+    began = timer.monotonic_ns();
+    int column = backend.indent(1, middle);
+    told.push("indent " + since(began) + " (" + str(column) + ")");
+    began = timer.monotonic_ns();
+    count = backend.selection_chain(1, middle, 0).size();
+    told.push("chain " + since(began) + " (" + str(count) + ")");
+    str verdict = "same";
+    if (before != after) {
+        verdict = "OTHER COLOURS";
+    }
+    print(path + " rows " + str(lines.size()) + " " + told.join(" ") + " " + verdict);
+}
+
+List<str> argv = os.arguments();
+if (argv.size() < 3) {
+    print("usage: deep LANGUAGE PATH ...");
+    os.exit(2);
+}
+str wanted = argv[1];
+GRV_med.Backend asked = GRV_med.Backend();
+asked.cache_directory = "tmp/cache";
+asked.add_language(wanted, read_or_empty("tests/data/" + wanted + "/grammar.json"), read_or_empty("tests/data/queries/" + wanted + ".scm"));
+List<str> kinds = ["textobjects", "folds", "indents", "injections"];
+for (str kind in kinds) {
+    asked.add_queries(wanted, kind, read_or_empty("tests/data/queries/" + kind + "/" + wanted + ".scm"));
+}
+for (int index in 2 .. argv.size()) {
+    ask(asked, wanted, argv[index]);
+}
