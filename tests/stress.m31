@@ -12,7 +12,8 @@
  *   stress GRAMMAR.json typed STRIDE PATH ...      every sign typed at each STRIDEth byte and taken out (GRV_typed)
  *   stress GRAMMAR.json resume 0 PATH ...          a parse in the smallest slices, in turns with one of another text
  *   stress GRAMMAR.json abandon SEED PATH ...      edits that come before the parse of the last one is done
- *   stress GRAMMAR.json loop COUNT PATH ...        COUNT parses, then edits, in one process: does memory grow *
+ *   stress GRAMMAR.json loop COUNT PATH ...        COUNT parses, then edits, in one process: does memory grow
+ *
  * `parse` and `keys` print one line per file. `edits` prints one line per difference (step, seed, range, text put
  * in) and a summary per file; a difference on a text with a syntax error is counted apart from one on valid text.
  * The tables come from the cache in tmp/cache when they are there. */
