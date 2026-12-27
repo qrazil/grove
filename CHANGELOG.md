@@ -1,6 +1,11 @@
 # Changelog
 
-## Unreleased
+## 0.9.0 (26 grammars, one graph of stacks)
+
+- 26 grammars parse valid files as tree-sitter does, checked on real files: java, python, javascript, typescript, tsx, m31, c, cpp,
+  lua, json, yaml, toml, markdown, markdown_inline, c_sharp, go, rust, sql, bash, html, css, xml, ini, dockerfile, make and
+  diff. Their external scanners are written in m31 (`GRV_scan_*`); `GRV_layer` parses a language inside another. The few
+  differences that are known stand in SPEC 22.
 
 - `GRV_indent.Indenter`: the indent algorithm of `GRV_med` as a public module, for a range of rows with one run of the query, with
   tabs in columns and with alignment that follows rows moved by the same call. `Backend.indent` uses it.

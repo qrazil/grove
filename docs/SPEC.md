@@ -1398,13 +1398,14 @@ forks and the reuse of old subtrees see the state that belonged to their positio
 
 ### 17.2 What incremental reuse does with scanner state
 
-A node is reusable only if the scanner was at rest (its initial state) when the node started, which the
-parser checks, and the node does not end with the scanner open. Two tree flags record that:
-`HAS_EXTERNAL` (an external token somewhere inside) and `ENDS_OPEN` (the scanner state after the last
-external token inside is not at rest: a block comment or string that is not closed in the node). Only
-`ENDS_OPEN` prevents reuse: a function containing a closed long string is reused whole; one that opens a
-bracket and closes it in a later sibling is not. Measured on a 295 KB Lua file (functions with long strings
-and block comments): reparse after one inserted space 141 to 169 us, 50 tokens lexed, 13 nodes reused.
+Every node keeps the state of the scanner before its first token and after its last one (`Tree.scan_in`, `Tree.scan_out`;
+ids into `scan_states`, where equal states have one id). A node is reused only where the scanner is in the state it was in
+when the node was made, and leaves the scanner in the state after it. So the indent stack of Python or the heredocs of bash
+need no rule of their own, and a string that is closed inside a function does not stop the reuse of the function.
+Measured on a 295 KB Lua file (functions with long strings and block comments): reparse after one inserted space 141 to
+169 us, 50 tokens lexed, 13 nodes reused.
+
+(Up to 0.8.0 a node could be reused only if the scanner was at rest when it started and ended.)
 
 ### 17.3 The Lua scanner
 
@@ -1436,9 +1437,7 @@ the table builder's extra-rule support (SPEC 14.4 item 3) was written for it and
 
 ### 17.5 What this does not do yet
 
-Scanner state is not part of a node's identity beyond the two flags above; a scanner whose state matters
-inside every node (Python's indent stack) will need the state kept per node, as tree-sitter does; the other
-16 scanners (SPEC 6.2) are untouched.
+At 0.4.0 the state was not kept per node and Lua was the only scanner. Both are done since (17.2, `docs/GRAMMARS.md`).
 
 ## 18. Queries, subset Q0 (version 0.5.0)
 
@@ -1796,7 +1795,7 @@ width, tab).columns(first, last)` runs the query once for the whole range (`=` o
 a row aligned with a bracket follow the bracket when an earlier row of the range moved. A result below 0 leaves the row as it is.
 `Backend.indent` is this with one row and a tab of 1, which is how nvim-treesitter counts.
 
-## 22. The versions share one graph (after 0.8.0)
+## 22. The versions share one graph (version 0.9.0)
 
 Up to 0.8.0 each version had a stack of its own, and two versions became one only when all states from the bottom up were
 the same. Where a grammar leaves the reading of a row open until a later token, the readings of the next row came on top of

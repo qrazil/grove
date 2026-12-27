@@ -1,4 +1,13 @@
-# The 23 target grammars
+# The grammars
+
+## What is built (0.9.0)
+
+26 grammars: java, python, javascript, typescript, tsx, m31, c, cpp, lua, json, yaml, toml, markdown, markdown_inline,
+c_sharp, go, rust, sql, bash, html, css, xml, ini, dockerfile, make, diff. Those with external tokens have their scanner in
+`core/GRV_scan_*.m31`. On valid files the trees are those of tree-sitter, except for the differences in SPEC 22. Kotlin,
+which the survey below covers, is not built.
+
+The rest of this file is the survey made before the work began, about the 23 languages chosen then.
 
 Survey of the languages in the owner's first set (c, cpp, rust, go, python,
 javascript, typescript, tsx, java, kotlin, lua, bash, json, yaml, toml, html,
