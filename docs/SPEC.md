@@ -1856,12 +1856,26 @@ What still calls itself, and what bounds it:
 | `GRV_peg.Parser.can_match`, `GRV_peg.Tree.dump` | `MAX_DEPTH`, 1000 rules: a deeper text has no tree and `is_too_deep` (the first interpreter, only tests use it) |
 
 **Repeated items.** `(comment)+` over n siblings used to be tried from each of them and at each length, which is n x n
-captures. Now a run is taken once, as long as it can be (`Run.add_run`). A shorter match is looked at only if the next item
-takes one of the children left over, or if the pattern has a predicate, which may refuse the long one; those shorter ones may
-hold `MAX_SHORTER_CAPTURES` (50 000) captures together, the longest first, and the runs of one pattern under one node end after
-`MAX_RUN_WORK` (1 000 000) children and captures. A match that starts inside a run is part of the one that starts before it and
-is dropped, also where a predicate then refuses the long one, as in tree-sitter. Of about 6 200 random pairs of a query and a
-json text 5 715 give nvim's captures (5 651 before), and none that did before stopped doing so; the rest are older differences.
+captures. Now a run is taken once, as long as it can be (`Run.add_run`), and a match that starts inside it is dropped as part of
+the longer one. A shorter match is looked at in three cases only:
+
+- the next item takes one of the children left over;
+- the run is the last item and the pattern has a predicate, which may refuse the long match: then the run may end earlier;
+- the same with an anchor after the run, `((array (_)+ @x .) (#eq? @x "2"))`: every match ends at the last child, so that
+  child alone is looked at instead, unless the begin of the run is anchored too. (nvim does not try the lengths between.)
+
+In all other cases a predicate that refuses the longest run refuses the match, also where an optional item stands after the run.
+The cases in `t_query` have nvim's answers. Of 1 773 random queries on json, javascript, go, python and java 1 664 give nvim's
+captures; one of the others did when every run was still tried. Known difference: a run between two other items,
+`((array (number) @a (number)+ @c (number) @d .) (#eq? @c "2"))`, loses matches that nvim gives if the predicate refuses the
+first children of the run.
+
+The shorter matches of one run may hold `MAX_SHORTER_CAPTURES` (50 000) captures together, and the runs of one pattern under one
+node end after `MAX_RUN_WORK` (1 000 000) children and captures. Captures may be missing once a limit is reached; `run` then sets
+`Query.is_limited`, which holds until the next `run` of that query. The limits do not bound the time: a pattern with a run after
+an item that fits every child can still take a minute on a list of tens of thousands. No query in
+`tests/data/queries` reached one on the real files tried.
+
 nvim itself loses captures of a run of about 250 rows and more, since it keeps 256 matches in progress; with
 `match_limit = 65535` it gives those grove gives for `cmd/go/alldocs.go` (3 400 rows of comments).
 
