@@ -1833,3 +1833,36 @@ as Python reads it, and `attribute (list_splat x) shape` in tree-sitter; with a 
 Bash, where two readings differ in how rows belong to statements and a comment stands between them: tree-sitter compares the
 number of children in its list of statements while that is still a chain, one link a statement; grove's lists are balanced as
 they are built, so a comment can count at another place (`(""\n""\n#\nc3\nc1=()c3=()\ntrue\n)`).
+
+## 23. Depth (version 0.9.0)
+
+A text decides how deep its tree is: 20 000 brackets, a sum of 20 000 terms, a chain of 20 000 calls. Every m31 thread, the
+main one too, has a stack of 1 MiB (`LANG_STACK_SIZE` changes it), and a function that calls itself once per level ends the
+program ("trap: stack overflow"). So nothing in `core/` that an editor uses calls itself once per level or row of a text;
+what waits is kept in a list. That is so for the copy of the path an edit touches (`GRV_edit.Change.copy_tree`), stacks that
+become one (`Parser.merge`), hidden nodes and the walk of a query (`Run.collect`, `Run.visit_all`), the dumps (`Tree.sexp`,
+`Tree.full`), the compaction, the balancing of lists (`Tree.append`: a first parse makes lists log n deep, but edits make them
+deeper), and `GRV_json`.
+
+What still calls itself, and what bounds it:
+
+| functions | depth |
+|---|---|
+| `Run.sequence`, `Run.match_node` | the items and the nesting of one pattern of the query |
+| `Query.parse_pattern`, `parse_children`, `add_capture`, `types_of` | the nesting of the query file |
+| `Regex.*`, `Nfa.compile_ast`, `Nfa.compile_rule`, `PatternParser.*`, `Lexer.rx_step`, `Lexer.ends` | the nesting of a pattern or of a grammar's token |
+| `Lang.collect`, `Lang.alternatives`, `Lang.note_anonymous` | the nesting of a rule in the grammar |
+| `MarkdownScanner.parse_line_ending`, `scan_token` | 2: the look at the next row asks for no line ending |
+| `GRV_peg.Parser.can_match`, `GRV_peg.Tree.dump` | `MAX_DEPTH`, 1000 rules: a deeper text has no tree and `is_too_deep` (the first interpreter, only tests use it) |
+
+**Repeated items.** `(comment)+` over n siblings used to be tried from each of them and at each length, which is n x n
+captures. Now a run is taken once, as long as it can be (`Run.add_run`). A shorter match is looked at only if the next item
+takes one of the children left over, or if the pattern has a predicate, which may refuse the long one; those shorter ones may
+hold `MAX_SHORTER_CAPTURES` (50 000) captures together, the longest first, and the runs of one pattern under one node end after
+`MAX_RUN_WORK` (1 000 000) children and captures. A match that starts inside a run is part of the one that starts before it and
+is dropped, also where a predicate then refuses the long one, as in tree-sitter. Of about 6 200 random pairs of a query and a
+json text 5 715 give nvim's captures (5 651 before), and none that did before stopped doing so; the rest are older differences.
+nvim itself loses captures of a run of about 250 rows and more, since it keeps 256 matches in progress; with
+`match_limit = 65535` it gives those grove gives for `cmd/go/alldocs.go` (3 400 rows of comments).
+
+`tests/deep.m31` prints what each step costs for any text; with `LANG_STACK_SIZE=131072` it finds a recursion.

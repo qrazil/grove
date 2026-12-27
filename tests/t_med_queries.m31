@@ -26,8 +26,46 @@ str show(List<GRV_med.Range> ranges) {
     return parts.join(" ");
 }
 
+// until the tree of `document` is there
+void settle(GRV_med.Backend backend, int document, int version) {
+    while (backend.version(document) < version) {
+        backend.did_tick(1000000);
+    }
+}
+
+str shown(List<GRV_med.Span> spans) {
+    List<str> parts = [];
+    for (GRV_med.Span span in spans) {
+        parts.push(span.capture + " " + show([span.range]));
+    }
+    return parts.join(", ");
+}
+
+/* A text as deep or as long as nobody writes, through all the editor asks for: a letter in the middle row and its undo
+ * leave the colours as they were, and `folds` folds are found. A function that calls itself for each level or row
+ * would end the program here. */
+void survive(GRV_check.Check check, GRV_med.Backend backend, str language, str name, str text, int folds) {
+    List<str> lines = text.split("\n");
+    int middle = lines.size() / 2;
+    backend.parse(3, language, lines);
+    settle(backend, 3, 1);
+    str before = shown(backend.highlights(3, middle, middle + 2));
+    check.ok(name + ": colours", before != "");
+    List<str> changed = lines.slice(0, lines.size());
+    changed[middle] = "x" + changed[middle];
+    backend.edit(3, GRV_med.Edit(middle, 0, middle, 0, middle, 1), changed);
+    settle(backend, 3, 2);
+    backend.edit(3, GRV_med.Edit(middle, 0, middle, 1, middle, 0), lines);
+    settle(backend, 3, 3);
+    check.eq_str(name + ": the same colours after an undo", shown(backend.highlights(3, middle, middle + 2)), before);
+    check.eq_int(name + ": folds", backend.folds(3).size(), folds);
+    backend.objects(3, "function.outer", middle, 0);
+    backend.indent(3, middle);
+    backend.selection_chain(3, middle, 0);
+}
+
 GRV_med.Backend backend = GRV_med.Backend();
-List<str> languages = ["lua", "c"];
+List<str> languages = ["lua", "c", "go"];
 List<str> kinds = ["textobjects", "folds", "indents", "injections"];
 for (str language in languages) {
     backend.add_language(language, read_or_empty("tests/data/" + language + "/grammar.json"), read_or_empty("tests/data/queries/" + language + ".scm"));
@@ -68,4 +106,12 @@ check.ok("lua injections list the comment", injected.size() >= 1);
 if (injected.size() >= 1) {
     check.eq_str("the language of a lua comment injection", injected[0].language, "comment");
 }
+// depth and length: every level of brackets and blocks, every call, sum and comment row
+int many = 20000;
+survive(check, backend, "c", "nested blocks", "void f() " + "{\n".repeat(many) + "}".repeat(many), many);
+survive(check, backend, "c", "nested brackets", "int x = " + "(\n".repeat(many) + "1" + ")".repeat(many) + ";", 0);
+survive(check, backend, "c", "a long sum", "int x = 1" + " +\n1".repeat(many) + ";", 0);
+survive(check, backend, "go", "a chain of calls", "package a\nvar x = a" + ".\nb()".repeat(many) + "\n", 1);
+survive(check, backend, "go", "a run of comments", "package a\n" + "// row\n".repeat(many) + "func f() {}\n", 0);
+backend.close(3);
 check.finish();

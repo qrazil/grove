@@ -480,21 +480,26 @@ bool Parser.can_merge(int first, int second) {
     return stack.state[first] == stack.state[second] && stack.end_at[first] == stack.end_at[second] && stack.scan[first] == stack.scan[second];
 }
 
-// the version `second` becomes part of the version `first`
+/* The version `second` becomes part of the version `first`. Entries under them may become one as well, and so on down:
+ * `waiting` holds what is still to be done, an entry and the first of the links it gets, the lowest last. */
 void Parser.merge(int first, int second) {
-    int link = second;
-    while (link >= 0) {
-        int next = stack.other[link];
-        if (stack.parent[link] >= 0) {
-            add_link(first, link);
+    List<int> waiting = [first, second];
+    while (waiting.size() > 0) {
+        int link = waiting.pop();
+        int entry = waiting.pop();
+        if (stack.other[link] >= 0) {
+            waiting.push(entry);
+            waiting.push(stack.other[link]);
         }
-        link = next;
+        if (stack.parent[link] >= 0) {
+            add_link(entry, link, waiting);
+        }
     }
 }
 
 /* Gives `entry` the link in row `link` too (stack_node_add_link). A link like one it has adds nothing when both lead to
- * the same entry, and if they lead to two entries that can be one, those become one. */
-void Parser.add_link(int entry, int link) {
+ * the same entry, and if they lead to two entries that can be one, those are to become one (`waiting`). */
+void Parser.add_link(int entry, int link, List<int> waiting) {
     int under = stack.parent[link];
     if (under == entry) {
         return;
@@ -515,7 +520,8 @@ void Parser.add_link(int entry, int link) {
                 return;
             }
             if (below > fork_floor && stack.state[below] == stack.state[under] && stack.end_at[below] == stack.end_at[under]) {
-                merge(below, under);
+                waiting.push(below);
+                waiting.push(under);
                 if (dyn > stack.dyn[entry]) {
                     stack.dyn[entry] = dyn;
                 }

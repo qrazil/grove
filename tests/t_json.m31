@@ -40,4 +40,12 @@ bad(check, "missing colon", "{\"a\" 1}");
 bad(check, "trailing garbage", "[1] x");
 bad(check, "unclosed array", "[1, 2");
 bad(check, "empty", "");
+match (GRV_json.read("[".repeat(20000) + "]".repeat(20000))) {
+    case Ok(GRV_json.Doc doc): {
+        check.eq_int("20 000 arrays in each other", doc.kind.size(), 20000);
+    }
+    case Err(int position): {
+        check.ok("20 000 arrays in each other", false);
+    }
+}
 check.finish();

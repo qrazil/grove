@@ -873,17 +873,14 @@ pub List<Range> Backend.objects(int document, str kind, int row, int column) {
                     hits.push(one);
                 }
             }
-            // smaller first; insertion sort, the lists are short
-            for (int index in 1 .. hits.size()) {
-                int cursor = index;
-                while (cursor > 0 && hits[cursor].stop - hits[cursor].start < hits[cursor - 1].stop - hits[cursor - 1].start) {
-                    GRV_query.Found swap = hits[cursor];
-                    hits[cursor] = hits[cursor - 1];
-                    hits[cursor - 1] = swap;
-                    cursor = cursor - 1;
-                }
+            // smaller first, those of one size in the order of the query
+            List<int> order = [];
+            for (int index in 0 .. hits.size()) {
+                order.push((hits[index].stop - hits[index].start) * hits.size() + index);
             }
-            for (GRV_query.Found one in hits) {
+            order.sort();
+            for (int key in order) {
+                GRV_query.Found one = hits[key % hits.size()];
                 out.push(range_of(found.doc.starts, one.start, one.stop));
             }
             return out;
