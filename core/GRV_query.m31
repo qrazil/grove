@@ -93,6 +93,8 @@ pub type Query {
     pub bool is_failed = false;
     pub str error_text = "";
     pub int pattern_count = 0;
+    /// whether the last `run` reached MAX_RUN_WORK or MAX_SHORTER_CAPTURES: captures may be missing then
+    pub bool is_limited = false;
     pub List<Map<str, str>> properties = [];
     /// per pattern: its `#make-range! "name" @start @end` directives, each as [name, start capture, end capture]
     List<List<List<str>>> pattern_ranges = [];
@@ -950,7 +952,7 @@ List<List<Cap>> Run.sequence(int pattern_node, int item_number, List<View> kids,
     List<int> items = query.node_items[pattern_node];
     List<List<Cap>> out = [];
     if (item_number == items.size()) {
-        if (limit < kids.size() && !has_predicates) {
+        if (limit < kids.size()) {
             return no_bindings;
         }
         if (query.node_anchored_end[pattern_node] == 1) {
@@ -1007,11 +1009,13 @@ List<List<Cap>> Run.sequence(int pattern_node, int item_number, List<View> kids,
 
 /* Adds to `out` the matches in which the repeated item `item_number` begins with the child at `start` (its captures are
  * `subs`); returns the last child the item can take from there. The item takes as many children as it can. A match in which
- * it takes fewer has captures of its own only if the next item then takes one of the children left over, or if a predicate
- * refuses the longer one, so of the shorter ones only those are looked at: tree-sitter drops the others too.
+ * it takes fewer is looked at only where it can have captures of its own: if the next item takes one of the children left
+ * over, or if the item is the last one and a predicate may refuse the longer match. With an anchor after the last item a
+ * match has to end with the last child, so there the last child alone is looked at too, as nvim does.
  * (A pattern that has a run after an item that fits every child asks for a run from each child: MAX_RUN_WORK ends that.) */
 int Run.add_run(List<List<Cap>> out, int pattern_node, int item_number, List<View> kids, int start, List<List<Cap>> subs, int around) {
     if (run_work > MAX_RUN_WORK) {
+        query.is_limited = true;
         return start;
     }
     int item = query.node_items[pattern_node][item_number];
@@ -1045,40 +1049,58 @@ int Run.add_run(List<List<Cap>> out, int pattern_node, int item_number, List<Vie
     }
     run_work = run_work + taken.size();
     int last = taken.size() - 1;
-    bool has_shorter = has_predicates || item_number + 1 < query.node_items[pattern_node].size();
+    bool is_last_item = item_number + 1 == query.node_items[pattern_node].size();
+    bool has_shorter = has_predicates || !is_last_item;
     int spent = 0;
     int length = last;
-    while (length >= 0 && (length == last || (has_shorter && spent < MAX_SHORTER_CAPTURES))) {
+    while (length >= 0 && (length == last || has_shorter)) {
+        if (spent >= MAX_SHORTER_CAPTURES) {
+            query.is_limited = true;
+            break;
+        }
         int limit = kids.size();
-        if (length < last) {
+        if (length < last && !is_last_item) {
             limit = taken[length + 1];
         }
         for (List<Cap> rest in sequence(pattern_node, item_number + 1, kids, taken[length] + 1, limit, around, taken[length], is_any)) {
-            for (int way in 0 .. most_ways) {
-                List<Cap> whole = [];
-                for (int round in 0 .. length + 1) {
-                    List<List<Cap>> choices = ways[round];
-                    List<Cap> chosen = choices[choices.size() - 1];
-                    if (way < choices.size()) {
-                        chosen = choices[way];
-                    }
-                    for (Cap cap in chosen) {
-                        whole.push(cap);
-                    }
-                }
-                for (Cap cap in rest) {
-                    whole.push(cap);
-                }
-                if (length < last) {
-                    spent = spent + whole.size();
-                }
-                run_work = run_work + whole.size();
-                out.push(whole);
+            int added = add_ways(out, ways, most_ways, 0, length, rest);
+            if (length < last) {
+                spent = spent + added;
             }
         }
         length = length - 1;
     }
+    if (is_last_item && has_predicates && last > 0 && query.node_anchored_end[pattern_node] == 1 && query.item_anchored[item] == 0) {
+        for (List<Cap> rest in sequence(pattern_node, item_number + 1, kids, taken[last] + 1, kids.size(), around, taken[last], is_any)) {
+            add_ways(out, ways, most_ways, last, last, rest);
+        }
+    }
     return taken[last];
+}
+
+// add to `out` the matches of a run that takes its children `first` to `last`, then `rest`; returns how many captures they have
+int Run.add_ways(List<List<Cap>> out, List<List<List<Cap>>> ways, int most_ways, int first, int last, List<Cap> rest) {
+    int added = 0;
+    for (int way in 0 .. most_ways) {
+        List<Cap> whole = [];
+        for (int round in first .. last + 1) {
+            List<List<Cap>> choices = ways[round];
+            List<Cap> chosen = choices[choices.size() - 1];
+            if (way < choices.size()) {
+                chosen = choices[way];
+            }
+            for (Cap cap in chosen) {
+                whole.push(cap);
+            }
+        }
+        for (Cap cap in rest) {
+            whole.push(cap);
+        }
+        added = added + whole.size();
+        out.push(whole);
+    }
+    run_work = run_work + added;
+    return added;
 }
 
 // is it worth asking whether `kid` matches the pattern node `wanted` in the field `field`
@@ -1498,6 +1520,7 @@ List<Cap> clone_caps(List<Cap> caps) {
 /** The captures of every match whose nodes meet the byte range [from, last], without duplicates, sorted by
  * start, then longer first, then pattern number. */
 pub List<Found> run(Query query, GRV_tree.Tree tree, str text, int from, int last) {
+    query.is_limited = false;
     Run runner = Run(query, tree, tree.lang, text);
     runner.find_supertypes();
     int root_start = tree.padding[tree.root];

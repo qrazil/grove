@@ -92,6 +92,20 @@ str notes = "[\n// a\n// b\n// c\n1]";
 check.eq_str("what follows a run is taken out of it too", caps(json, notes, "(array (comment)+ @n (comment) @m)"), "n=// a,n=// b,m=// b,m=// c");
 check.eq_str("a predicate is asked about the whole run", caps(json, notes, "(array (comment)+ @n (number) (#match? @n \"c\"))"), "");
 check.eq_str("or about a run that ends earlier", caps(json, notes, "(array (comment)+ @n (#match? @n \"a\"))"), "n=// a");
+check.eq_str("not where an optional item follows the run", caps(json, notes, "(array (comment)+ @n (true)? @t (#match? @n \"a\"))"), "");
+str declared = "[\n// a\n// b\n1,\n// c\n2]";
+check.eq_str("nor if the optional item is refused", caps(json, declared, "(array (comment)+ @n (number)? @m (#match? @m \"z\"))"), "");
+str digits = "[1, 2, 3, 2, \"a\", 2]";
+check.eq_str("of a run up to the end the last child alone counts too", caps(json, digits, "((array (_)+ @n .) (#eq? @n \"2\"))"), "n=2");
+check.eq_str("but no length between", caps(json, "[1, 2, 2]", "((array (_)* @n .) (#eq? @n \"2\"))"), "n=2");
+check.eq_str("not if its begin is anchored too", caps(json, digits, "((array . (_)+ @n .) (#eq? @n \"2\"))"), "");
+// a limit that was reached is told, until the next run
+GRV_query.Query ends = GRV_query.parse("((array (number)+ @n) (#eq? @n \"2\"))");
+str many = "[1" + ", 1".repeat(400) + "]";
+GRV_query.run(ends, GRV_glr.parse(json, many), many, 0, many.size());
+check.ok("a run that reaches a limit says so", ends.is_limited);
+GRV_query.run(ends, GRV_glr.parse(json, digits), digits, 0, digits.size());
+check.ok("one that does not says nothing", !ends.is_limited);
 // anchors
 check.eq_str("first child anchor", caps(json, "[1, 2, 3]", "(array . (number) @n)"), "n=1");
 check.eq_str("last child anchor", caps(json, "[1, 2, 3]", "(array (number) @n .)"), "n=3");

@@ -21,7 +21,8 @@
   or 5 000 chained calls in JavaScript were enough. Queries, edits and dumps go through a tree with a loop (SPEC 23); 20 000
   levels or rows work with a stack of 128 KiB.
 - `(comment)+` over n siblings takes time and memory in proportion to n, not to its square: 800 comment rows in Go took
-  5.5 s to colour, now 4 ms. Where a predicate refuses a run, a match that starts inside the run no longer counts, as in tree-sitter.
+  5.5 s to colour, now 4 ms. Where a predicate refuses a run, a part of the run counts only if the run is the last item of
+  its pattern, as in nvim (SPEC 23). `Query.is_limited` says that the last `run` reached a limit, so captures may be missing.
 - `GRV_peg` gives up a text that nests too deep (`Tree.is_too_deep`).
 - JavaScript: a comment after a statement without `;` moved out of the statement when the text before it was reused.
 - `tests/stress.m31`: `typed`, `resume`, `abandon` and `loop`; `tests/deep.m31`: the cost of deep and long texts.
