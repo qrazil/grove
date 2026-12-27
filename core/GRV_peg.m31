@@ -13,6 +13,10 @@
 import core.GRV_grammar;
 import core.GRV_lex;
 
+/* How many rules of the grammar may be inside each other. This interpreter follows the grammar with a call for each, so a
+ * text that nests deeper has no tree (`is_too_deep`) instead of using up the stack. */
+const int MAX_DEPTH = 1000;
+
 pub type Tree {
     pub GRV_grammar.Grammar grammar;
     pub List<int> rule = [];
@@ -24,6 +28,8 @@ pub type Tree {
     pub List<int> next = [];
     pub int root = -1;
     pub int error_at = -1;
+    /// the text was given up because it nests deeper than MAX_DEPTH
+    pub bool is_too_deep = false;
 }
 
 pub int Tree.add(int rule_index, int from, int finish, List<int> children) {
@@ -82,6 +88,7 @@ type Parser {
     str text;
     int position = 0;
     int furthest = 0;
+    int depth = 0;
     List<int> token_start = [];
     List<int> token_end = [];
 }
@@ -184,6 +191,19 @@ bool Parser.can_match_symbol(int rule_index, List<int> out) {
 }
 
 bool Parser.can_match(int node, List<int> out) {
+    if (depth == MAX_DEPTH) {
+        tree.is_too_deep = true;
+    }
+    if (tree.is_too_deep) {
+        return false;
+    }
+    depth = depth + 1;
+    bool is_match = can_match_inside(node, out);
+    depth = depth - 1;
+    return is_match;
+}
+
+bool Parser.can_match_inside(int node, List<int> out) {
     GRV_grammar.Grammar grammar = tree.grammar;
     int type_kind = grammar.kind[node];
     int saved = position;
@@ -278,7 +298,7 @@ pub Tree parse(GRV_grammar.Grammar grammar, str text) {
     lexer.text = text;
     Parser parser = Parser(lexer, tree, text);
     List<int> top = [];
-    if (parser.can_match_symbol(0, top)) {
+    if (parser.can_match_symbol(0, top) && !tree.is_too_deep) {
         parser.skip_extras(top);
         if (parser.position == text.size() && top.size() == 1) {
             tree.root = top[0];

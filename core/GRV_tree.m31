@@ -131,24 +131,36 @@ pub int Tree.add_node(int symbol, int prod, List<int> children, int node_flags, 
  * that is shallower than the left one (the way a binary counter carries), and the tree
  * stays about log n deep with a path copy of that size per append. */
 int Tree.append(int symbol, int prod, int left, List<int> middle, int right, int node_flags, int reduce_lookahead) {
-    if (kid_count[left] >= 2 && repeat_depth[left] > 0) {
-        int left_first = kids[kid_at[left]];
-        int left_last = kids[kid_at[left] + kid_count[left] - 1];
-        if (node_symbol[left_first] == symbol && node_symbol[left_last] == symbol && repeat_depth[left_first] > repeat_depth[left_last]) {
-            List<int> upper = [];
-            for (int index in 0 .. kid_count[left] - 1) {
-                upper.push(kids[kid_at[left] + index]);
-            }
-            upper.push(append(symbol, prod, left_last, middle, right, node_flags, reduce_lookahead));
-            return build(symbol, prod, upper, node_flags, reduce_lookahead);
-        }
+    // the nodes from `left` down that keep all but their last child (a loop: edits leave a list deeper than log n)
+    List<int> above = [];
+    int under = left;
+    while (is_uneven(under, symbol)) {
+        above.push(under);
+        under = kids[kid_at[under] + kid_count[under] - 1];
     }
-    List<int> pair = [left];
+    List<int> pair = [under];
     for (int extra in middle) {
         pair.push(extra);
     }
     pair.push(right);
-    return build(symbol, prod, pair, node_flags, reduce_lookahead);
+    int made = build(symbol, prod, pair, node_flags, reduce_lookahead);
+    while (above.size() > 0) {
+        int node = above.pop();
+        List<int> upper = kids.slice(kid_at[node], kid_at[node] + kid_count[node] - 1);
+        upper.push(made);
+        made = build(symbol, prod, upper, node_flags, reduce_lookahead);
+    }
+    return made;
+}
+
+// is `node` a list of `symbol` whose right part is shallower than the left one
+bool Tree.is_uneven(int node, int symbol) {
+    if (kid_count[node] < 2 || repeat_depth[node] == 0) {
+        return false;
+    }
+    int first = kids[kid_at[node]];
+    int last = kids[kid_at[node] + kid_count[node] - 1];
+    return node_symbol[first] == symbol && node_symbol[last] == symbol && repeat_depth[first] > repeat_depth[last];
 }
 
 // a node over `children`, with padding, size, lookahead, error mark and repeat depth derived
@@ -277,48 +289,12 @@ pub List<int> Tree.children(int node) {
     return kids.slice(kid_at[node], kid_at[node] + kid_count[node]);
 }
 
-void Tree.emit(int parent, int parent_start, int depth, int inherited, List<str> lines) {
-    GRV_lang.Lang language = lang;
-    int production_id = production[parent];
-    int child_number = 0;
-    int cursor = parent_start;
-    if (kid_count[parent] > 0) {
-        cursor = parent_start - padding[kids[kid_at[parent]]];
+// the place before the padding of the first child of `node`, which starts at `node_start`
+int Tree.inner_start(int node, int node_start) {
+    if (kid_count[node] == 0) {
+        return node_start;
     }
-    for (int child_index in 0 .. kid_count[parent]) {
-        int kid = kids[kid_at[parent] + child_index];
-        int kid_start = cursor + padding[kid];
-        cursor = kid_start + size[kid];
-        int field = -1;
-        int alias = -1;
-        if (!has_flag(kid, FLAG_EXTRA) && production_id >= 0) {
-            field = language.step_field[language.prod_start[production_id] + child_number];
-            alias = language.step_alias[language.prod_start[production_id] + child_number];
-            child_number = child_number + 1;
-        }
-        int use_field = inherited;
-        if (field >= 0) {
-            use_field = field;
-        } else if (has_flag(kid, FLAG_EXTRA)) {
-            // as in ts_tree_cursor_current_field_id: a comment among the nodes of a field is not part of it
-            use_field = -1;
-        }
-        bool is_visible = language.is_visible(node_symbol[kid]);
-        bool is_named = language.is_named(node_symbol[kid]);
-        str name = language.symbol_name[node_symbol[kid]];
-        if (alias >= 0) {
-            is_visible = true;
-            is_named = alias % 2 == 1;
-            name = language.grammar.strings[alias / 2];
-        }
-        if (is_visible && is_named) {
-            line(kid_start, kid_start + size[kid], depth, use_field, name, lines);
-            emit(kid, kid_start, depth + 1, -1, lines);
-            lines[lines.size() - 1] = lines[lines.size() - 1] + ")";
-        } else if (!is_visible) {
-            emit(kid, kid_start, depth, use_field, lines);
-        }
-    }
+    return node_start - padding[kids[kid_at[node]]];
 }
 
 void Tree.line(int from, int to_at, int depth, int field, str name, List<str> lines) {
@@ -334,40 +310,50 @@ pub str Tree.sexp() {
     List<str> lines = [];
     int root_start = padding[root];
     line(root_start, root_start + size[root], 0, -1, lang.symbol_name[node_symbol[root]], lines);
-    emit(root, root_start, 1, -1, lines);
-    lines[lines.size() - 1] = lines[lines.size() - 1] + ")";
-    return lines.join("\n");
-}
-
-// the children of `node` as text, with auxiliary repeat nodes flattened into their parent
-void Tree.full_children(int node, int cursor_start, List<str> parts) {
-    int cursor = cursor_start;
-    for (int child_index in 0 .. kid_count[node]) {
-        int kid = kids[kid_at[node] + child_index];
-        if (lang.has_flag(node_symbol[kid], GRV_lang.F_AUX)) {
-            full_children(kid, cursor, parts);
-        } else {
-            parts.push(full_text(kid, cursor + padding[kid]));
+    List<Writing> path = [Writing(root, inner_start(root, root_start), 1, -1)];
+    while (path.size() > 0) {
+        Writing top = path[path.size() - 1];
+        if (top.next == kid_count[top.node]) {
+            path.pop();
+            // (a hidden node has no line of its own)
+            if (path.size() == 0 || path[path.size() - 1].depth < top.depth) {
+                lines[lines.size() - 1] = lines[lines.size() - 1] + ")";
+            }
+            continue;
         }
-        cursor = cursor + padding[kid] + size[kid];
+        int kid = kids[kid_at[top.node] + top.next];
+        int kid_start = top.cursor + padding[kid];
+        top.next = top.next + 1;
+        top.cursor = kid_start + size[kid];
+        int use_field = top.field;
+        int symbol = node_symbol[kid];
+        bool is_visible = lang.is_visible(symbol);
+        bool is_named = lang.is_named(symbol);
+        str name = lang.symbol_name[symbol];
+        if (has_flag(kid, FLAG_EXTRA)) {
+            // as in ts_tree_cursor_current_field_id: a comment among the nodes of a field is not part of it
+            use_field = -1;
+        } else if (production[top.node] >= 0) {
+            int step = lang.prod_start[production[top.node]] + top.number;
+            top.number = top.number + 1;
+            if (lang.step_field[step] >= 0) {
+                use_field = lang.step_field[step];
+            }
+            int alias = lang.step_alias[step];
+            if (alias >= 0) {
+                is_visible = true;
+                is_named = alias % 2 == 1;
+                name = lang.grammar.strings[alias / 2];
+            }
+        }
+        if (is_visible && is_named) {
+            line(kid_start, top.cursor, top.depth, use_field, name, lines);
+            path.push(Writing(kid, inner_start(kid, kid_start), top.depth + 1, -1));
+        } else if (!is_visible) {
+            path.push(Writing(kid, inner_start(kid, kid_start), top.depth, use_field));
+        }
     }
-}
-
-str Tree.full_text(int node, int node_start) {
-    str text = "(" + str(node_symbol[node]) + " " + str(node_start) + "-" + str(node_start + size[node]);
-    if (has_flag(node, FLAG_EXTRA)) {
-        text = text + " extra";
-    }
-    List<str> parts = [];
-    int cursor = node_start;
-    if (kid_count[node] > 0) {
-        cursor = node_start - padding[kids[kid_at[node]]];
-    }
-    full_children(node, cursor, parts);
-    for (str part in parts) {
-        text = text + " " + part;
-    }
-    return text + ")";
+    return lines.join("\n");
 }
 
 /** Every node, hidden and anonymous ones too (the auxiliary nodes of repeats are
@@ -375,7 +361,39 @@ str Tree.full_text(int node, int node_start) {
  * ranges and the extra mark. Two trees of the same text are the same exactly when
  * these are equal. */
 pub str Tree.full() {
-    return full_text(root, padding[root]);
+    List<str> parts = [head(root, padding[root])];
+    List<Writing> path = [Writing(root, inner_start(root, padding[root]), 1, -1)];
+    while (path.size() > 0) {
+        Writing top = path[path.size() - 1];
+        if (top.next == kid_count[top.node]) {
+            path.pop();
+            if (path.size() == 0 || path[path.size() - 1].depth < top.depth) {
+                parts.push(")");
+            }
+            continue;
+        }
+        int kid = kids[kid_at[top.node] + top.next];
+        top.next = top.next + 1;
+        if (lang.has_flag(node_symbol[kid], GRV_lang.F_AUX)) {
+            path.push(Writing(kid, top.cursor, top.depth, -1));
+        } else {
+            parts.push(" ");
+            int kid_start = top.cursor + padding[kid];
+            parts.push(head(kid, kid_start));
+            path.push(Writing(kid, inner_start(kid, kid_start), top.depth + 1, -1));
+        }
+        top.cursor = top.cursor + total(kid);
+    }
+    return parts.join("");
+}
+
+// the beginning of what `full` writes of a node
+str Tree.head(int node, int node_start) {
+    str text = "(" + str(node_symbol[node]) + " " + str(node_start) + "-" + str(node_start + size[node]);
+    if (has_flag(node, FLAG_EXTRA)) {
+        return text + " extra";
+    }
+    return text;
 }
 
 /// How many nodes the tree holds in its arena (all versions).
@@ -402,6 +420,16 @@ pub Compactor Tree.begin_compact() {
     compactor.next.push(0);
     compactor.copied.push([]);
     return compactor;
+}
+
+/// A node whose children are being written: the next child, where its padding begins and its place in the production.
+type Writing {
+    int node;
+    int cursor;
+    int depth;
+    int field;
+    int next = 0;
+    int number = 0;
 }
 
 /** A compaction that can be done a few nodes at a time: `Tree.begin_compact` starts it, `did_step(units)`

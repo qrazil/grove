@@ -22,6 +22,8 @@ type Change {
     int old_end;
     int new_end;
     int copied = 0;
+    // the touched nodes from the root to the one being copied
+    List<Step> path = [];
 }
 
 int Change.delta() {
@@ -50,43 +52,79 @@ int Change.map_end(int offset) {
     return new_end;
 }
 
-// a copy of `node`, whose padding began at `old_position` before the edit and begins at `new_position` after it
-int Change.edit_node(int node, int old_position, int new_position) {
-    int old_node_start = old_position + tree.padding[node];
-    int old_node_end = old_node_start + tree.size[node];
-    int new_node_start = larger(new_position, map_start(old_node_start));
-    int new_node_end = larger(new_node_start, map_end(old_node_end));
+/* The copy of `node`, whose padding began at `old_position` before the edit and begins at `new_position` after it: a leaf
+ * is made at once, a node with children goes on `path` and -1 is returned. */
+int Change.begin(int node, int old_position, int new_position) {
     copied = copied + 1;
-    int node_flags = tree.flags[node];
-    if (!tree.has_flag(node, GRV_tree.FLAG_CHANGED)) {
-        node_flags = node_flags + GRV_tree.FLAG_CHANGED;
+    if (tree.kid_count[node] > 0) {
+        path.push(Step(node, old_position, new_position, new_position));
+        return -1;
     }
-    List<int> kids_now = [];
-    if (tree.kid_count[node] == 0) {
-        int leaf = tree.add_token(tree.node_symbol[node], new_node_start - new_position, new_node_end - new_node_start, tree.lookahead[node], node_flags);
-        tree.scan_in[leaf] = tree.scan_in[node];
-        tree.scan_out[leaf] = tree.scan_out[node];
-        tree.state_in[leaf] = tree.state_in[node];
-        return leaf;
+    int old_node_start = old_position + tree.padding[node];
+    int new_node_start = larger(new_position, map_start(old_node_start));
+    int new_node_end = larger(new_node_start, map_end(old_node_start + tree.size[node]));
+    int leaf = tree.add_token(tree.node_symbol[node], new_node_start - new_position, new_node_end - new_node_start, tree.lookahead[node], changed_flags(node));
+    tree.scan_in[leaf] = tree.scan_in[node];
+    tree.scan_out[leaf] = tree.scan_out[node];
+    tree.state_in[leaf] = tree.state_in[node];
+    return leaf;
+}
+
+int Change.changed_flags(int node) {
+    if (tree.has_flag(node, GRV_tree.FLAG_CHANGED)) {
+        return tree.flags[node];
     }
-    int old_cursor = old_position;
-    int new_cursor = new_position;
-    for (int kid in tree.children(node)) {
-        int old_kid_end = old_cursor + tree.padding[kid] + tree.size[kid];
-        int updated = kid;
-        if (old_cursor <= old_end && old_kid_end + tree.lookahead[kid] >= start) {
-            updated = edit_node(kid, old_cursor, new_cursor);
+    return tree.flags[node] + GRV_tree.FLAG_CHANGED;
+}
+
+// the copy of the node of `step`, all of whose children are there
+int Change.finish(Step step) {
+    int whole = step.new_cursor - step.new_position;
+    int first_padding = tree.padding[step.kids[0]];
+    return tree.add_raw(tree.node_symbol[step.node], tree.production[step.node], step.kids, first_padding, whole - first_padding, tree.lookahead[step.node], changed_flags(step.node), tree.repeat_depth[step.node]);
+}
+
+// the new root: a loop, because a text decides how deep its tree is
+int Change.copy_tree() {
+    // what the last step gave its parent
+    int made = begin(tree.root, 0, 0);
+    while (path.size() > 0) {
+        Step step = path[path.size() - 1];
+        if (made >= 0) {
+            step.kids.push(made);
+            step.new_cursor = step.new_cursor + tree.total(made);
+            made = -1;
         }
-        kids_now.push(updated);
-        old_cursor = old_kid_end;
-        new_cursor = new_cursor + tree.padding[updated] + tree.size[updated];
+        int first = tree.kid_at[step.node];
+        int count = tree.kid_count[step.node];
+        bool is_waiting = false;
+        while (step.kids.size() < count && !is_waiting) {
+            int kid = tree.kids[first + step.kids.size()];
+            int kid_start = step.old_cursor;
+            step.old_cursor = kid_start + tree.total(kid);
+            if (kid_start <= old_end && step.old_cursor + tree.lookahead[kid] >= start) {
+                made = begin(kid, kid_start, step.new_cursor);
+                is_waiting = true;
+            } else {
+                step.kids.push(kid);
+                step.new_cursor = step.new_cursor + tree.total(kid);
+            }
+        }
+        if (!is_waiting) {
+            made = finish(step);
+            path.pop();
+        }
     }
-    int whole = 0;
-    for (int kid in kids_now) {
-        whole = whole + tree.padding[kid] + tree.size[kid];
-    }
-    int made = tree.add_raw(tree.node_symbol[node], tree.production[node], kids_now, tree.padding[kids_now[0]], whole - tree.padding[kids_now[0]], tree.lookahead[node], node_flags, tree.repeat_depth[node]);
     return made;
+}
+
+/// A node with children that is being copied; `kids` are those done, and the cursors stand behind the last of them.
+type Step {
+    int node;
+    int old_cursor;
+    int new_position;
+    int new_cursor;
+    List<int> kids = [];
 }
 
 int larger(int left, int right) {
@@ -99,8 +137,7 @@ int larger(int left, int right) {
 /** Record that the bytes [start, old_end) were replaced by [start, new_end); returns how many nodes were copied. */
 pub int apply(GRV_tree.Tree tree, int start, int old_end, int new_end) {
     Change change = Change(tree, start, old_end, new_end);
-    int made = change.edit_node(tree.root, 0, 0);
-    tree.root = made;
+    tree.root = change.copy_tree();
     tree.text_size = tree.text_size + new_end - old_end;
     return change.copied;
 }

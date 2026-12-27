@@ -26,6 +26,8 @@ match (io.read("tests/data/json/grammar.json")) {
                 check.ok("and keep their place in the tree", comment.root >= 0 && comment.sexp().contains("(comment"));
                 GRV_peg.Tree empty = GRV_peg.parse(grammar, "");
                 check.ok("the empty text is not a document", empty.root < 0);
+                GRV_peg.Tree deep = GRV_peg.parse(grammar, "[".repeat(20000) + "]".repeat(20000));
+                check.ok("a text that nests too deep is given up", deep.root < 0 && deep.is_too_deep);
             }
         }
     }
