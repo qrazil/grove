@@ -203,6 +203,13 @@ bool Parser.has_action(int state, int term) {
     return found < table.state_off[state + 1] && table.entries[found] / GRV_lr.ACTION_SPAN == term;
 }
 
+/* Can a token on `term` read before a reduction be used in `state` after it. An extra has no action in the table, but may
+ * stand in any state (as in tree-sitter's tables): to read again there could give another token, the `;` that JavaScript's
+ * scanner puts before a comment where no operator can follow. */
+bool Parser.is_usable(int state, int term) {
+    return has_action(state, term) || (term > 0 && table.lang.has_flag(term, GRV_lang.F_EXTRA));
+}
+
 // a new entry on `under`, reached over `node`
 int Parser.push(int state, int under, int node, int scan, int dyn) {
     stack.state.push(state);
@@ -675,7 +682,7 @@ int Parser.read_token(int head, int position, int valid) {
  * state before the last reduction, or -1. */
 int Parser.token_for(int head, int position, int carried) {
     int state = stack.state[head];
-    if (carried >= 0 && (tokens[carried].valid == table.valid_id[state] || has_action(state, tokens[carried].term))) {
+    if (carried >= 0 && (tokens[carried].valid == table.valid_id[state] || is_usable(state, tokens[carried].term))) {
         return carried;
     }
     /* (else the state the token was read in joins contexts with other tokens, a blank before a word: the word is a
@@ -1007,7 +1014,7 @@ void Parser.try_reuse() {
         reuse_head = head;
         if (carried_token < 0 && read_state >= 0) {
             int token_id = read_token(head, position, table.valid_id[read_state]);
-            if (has_action(state, tokens[token_id].term)) {
+            if (is_usable(state, tokens[token_id].term)) {
                 carried_token = token_id;
             }
         }

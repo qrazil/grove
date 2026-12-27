@@ -12,6 +12,7 @@
   `a | b | c`, or one pipeline of nine, had an ERROR root: the readings multiplied until the right one was dropped.
 - A sign typed and taken out again could leave an ERROR or another tree on valid text (JavaScript, TypeScript, C#, C, C++): a
   node of the last reading left was reused where another reading would have been.
+- JavaScript: a comment after a statement without `;` moved out of the statement when the text before it was reused.
 - `tests/stress.m31`: `typed`, `resume`, `abandon` and `loop`.
 - **Tables of bash, dockerfile, lua, make, markdown_inline, xml and yaml changed**; cache format 3.
 

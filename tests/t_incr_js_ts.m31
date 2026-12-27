@@ -78,6 +78,11 @@ void type_into(GRV_check.Check check, str language, str path, str anchor, str ad
                 /* `[b]` is a pattern to the reading that is left when the other one, an array, does not fit a block; in an
                  * object that array is right */
                 check.eq_str("a conditional of arrays in a method", GRV_typed.every_sign(lexer, "t = {\n  n() { g((s) ? [a] : [b]); }\n};", 1).told(), "");
+                /* the comment is read before the statement can end; after the declaration was reused the scanner would put its
+                 * `;` before the comment */
+                str arrow = "const f = () => {\n  const a = pop() // last\n  run(b => b)\n}";
+                check.eq_str("a comment after a statement without a semicolon", GRV_typed.every_sign(lexer, arrow, 1).told(), "");
+                check.eq_str("a comment after a pattern, at the end", GRV_typed.every_sign(lexer, "const S=/)///", 1).told(), "");
             }
             if (language == "typescript") {
                 str arrow = "d=\"\"\ny()>()=>{():t<[]>=>((o))}//\nexport constt=<E>():b=>{if((\"\")){}}";

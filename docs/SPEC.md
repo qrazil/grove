@@ -1825,6 +1825,10 @@ over something else it would have been the one to stay (`g((s) ? [a] : [b])`, wh
 does not fit what an ERROR put before it). Recovery goes on
 from the first of the readings.
 
+The token after a reused node is read in the state its last token led to, as a fresh parse reads it, and is kept if the state
+after the node can use it: if it has an action there or is an extra (`Parser.is_usable`). JavaScript's scanner gives a
+comment where an operator may follow and, once the declaration is complete, the `;` before that comment.
+
 Known differences: Python's `a = [*x.shape]`, a list with one starred attribute, is `list_splat (attribute)` in grove,
 as Python reads it, and `attribute (list_splat x) shape` in tree-sitter; with a second element both give grove's tree.
 Bash, where two readings differ in how rows belong to statements and a comment stands between them: tree-sitter compares the
