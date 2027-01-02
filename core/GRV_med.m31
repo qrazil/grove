@@ -390,7 +390,7 @@ void Backend.load_step(Language language) {
 }
 
 // the last step: the lexer and the queries
-const void Backend.use_table(Language language, GRV_lr.Table table) {
+void Backend.use_table(Language language, GRV_lr.Table table) {
     language.decoder = Option<GRV_cache.Decoder>.None;
     if (table.is_failed) {
         language.is_failed = true;

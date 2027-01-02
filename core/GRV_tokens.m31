@@ -175,7 +175,7 @@ type Finder {
     List<int> skip_starts = [];
 }
 
-const void Finder.include(List<int> into, int place, const List<int> from, int source) {
+void Finder.include(List<int> into, int place, List<int> from, int source) {
     for (int index in 0 .. width) {
         into[place + index] = into[place + index] | from[source + index];
     }
@@ -192,7 +192,7 @@ void Finder.include_edge(List<int> into, int place, int symbol, List<int> edge) 
 }
 
 // the first (or last) terminals of every non-terminal, by the first (or last) step of its productions
-const void Finder.find_edges(List<int> edge, bool is_last) {
+void Finder.find_edges(List<int> edge, bool is_last) {
     GRV_lang.Lang lang = tokens.lang;
     for (int index in 0 .. (lang.symbol_name.size() - lang.term_count) * width) {
         edge.push(0);

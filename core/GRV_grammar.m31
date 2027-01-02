@@ -165,7 +165,7 @@ pub const int Grammar.count(int type_kind) {
 }
 
 // the rule indices named by the array member `key` of the top-level object
-const void Grammar.read_names(const GRV_json.Doc doc, str key, List<int> out) {
+void Grammar.read_names(const GRV_json.Doc doc, str key, List<int> out) {
     int list_node = doc.member(0, key);
     if (list_node < 0) {
         return;
