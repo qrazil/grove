@@ -232,10 +232,10 @@ void Gen.compute_first() {
     }
 }
 
-// push the non-terminals not marked in this epoch that are reachable from `stack`, marking terminals too
-void Gen.reach(List<int> stack, List<int> out) {
-    while (stack.size() > 0) {
-        int symbol = stack.pop();
+// push the non-terminals not marked in this epoch that are reachable from `waiting`, marking terminals too
+void Gen.reach(List<int> waiting, List<int> out) {
+    while (waiting.size() > 0) {
+        int symbol = waiting.pop();
         if (mark[symbol] == epoch) {
             continue;
         }
@@ -246,7 +246,7 @@ void Gen.reach(List<int> stack, List<int> out) {
         out.push(symbol);
         for (int prod in prods_of[symbol]) {
             if (lang.prod_length[prod] > 0 && left_out[prod] != epoch) {
-                stack.push(lang.step_symbol[lang.prod_start[prod]]);
+                waiting.push(lang.step_symbol[lang.prod_start[prod]]);
             }
         }
     }
@@ -257,15 +257,15 @@ void Gen.reach(List<int> stack, List<int> out) {
 List<int> Gen.closure_nts(List<int> items) {
     epoch = epoch + 1;
     List<int> out = [];
-    List<int> stack = [];
+    List<int> waiting = [];
     for (int item in items) {
         int prod = item / ITEM_SPAN;
         int dot = item % ITEM_SPAN;
         if (dot < lang.prod_length[prod]) {
-            stack.push(lang.step_symbol[lang.prod_start[prod] + dot]);
+            waiting.push(lang.step_symbol[lang.prod_start[prod] + dot]);
         }
     }
-    reach(stack, out);
+    reach(waiting, out);
     for (int extra in lang.extra_nts) {
         if (mark[extra] == epoch) {
             continue;
@@ -280,9 +280,9 @@ List<int> Gen.closure_nts(List<int> items) {
         }
     }
     for (int extra in lang.extra_nts) {
-        stack.push(extra);
+        waiting.push(extra);
     }
-    reach(stack, out);
+    reach(waiting, out);
     return out;
 }
 

@@ -25,23 +25,23 @@ pub type Finder {
 
 List<int> Finder.closure(List<int> seeds) {
     epoch = epoch + 1;
-    List<int> stack = [];
+    List<int> waiting = [];
     List<int> out = [];
     for (int seed in seeds) {
-        stack.push(seed);
+        waiting.push(seed);
     }
-    while (stack.size() > 0) {
-        int current = stack.pop();
+    while (waiting.size() > 0) {
+        int current = waiting.pop();
         if (current < 0 || mark[current] == epoch) {
             continue;
         }
         mark[current] = epoch;
         int state_kind = nfa.kind[current];
         if (state_kind == GRV_regex.N_SPLIT) {
-            stack.push(nfa.out1[current]);
-            stack.push(nfa.out2[current]);
+            waiting.push(nfa.out1[current]);
+            waiting.push(nfa.out2[current]);
         } else if (state_kind == GRV_regex.N_EPSILON) {
-            stack.push(nfa.out1[current]);
+            waiting.push(nfa.out1[current]);
         } else {
             out.push(current);
         }

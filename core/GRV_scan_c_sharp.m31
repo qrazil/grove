@@ -37,7 +37,7 @@ type Interpolation {
 
 pub type CSharpScanner {
     int quote_count = 0;
-    List<Interpolation> stack = [];
+    List<Interpolation> nested = [];
 }
 
 pub int CSharpScanner.scan(GRV_scan.ScanLexer lexer, List<bool> valid) {
@@ -80,10 +80,10 @@ pub int CSharpScanner.scan(GRV_scan.ScanLexer lexer, List<bool> valid) {
             return started;
         }
     }
-    if (stack.size() == 0) {
+    if (nested.size() == 0) {
         return -1;
     }
-    Interpolation current = stack[stack.size() - 1];
+    Interpolation current = nested[nested.size() - 1];
     if (valid[START_QUOTE]) {
         if (current.kind == RAW) {
             current.quote_count = current.quote_count + count(lexer, 34);
@@ -99,7 +99,7 @@ pub int CSharpScanner.scan(GRV_scan.ScanLexer lexer, List<bool> valid) {
     if (valid[END_QUOTE]) {
         quotes = quotes + count(lexer, 34);
         if (quotes == current.quote_count) {
-            stack.pop();
+            nested.pop();
             return END_QUOTE;
         }
         did_advance = quotes > 0;
@@ -167,16 +167,16 @@ int CSharpScanner.interpolation_start(GRV_scan.ScanLexer lexer, int quotes) {
     lexer.mark_end();
     lexer.advance(false);
     if (is_verbatim) {
-        stack.push(Interpolation(dollars, 0, 0, REGULAR + VERBATIM));
+        nested.push(Interpolation(dollars, 0, 0, REGULAR + VERBATIM));
         return VERBATIM_START;
     }
     if (lexer.lookahead() != 34) {
-        stack.push(Interpolation(dollars, 0, 0, REGULAR));
+        nested.push(Interpolation(dollars, 0, 0, REGULAR));
         return REGULAR_START;
     }
     lexer.advance(false);
     if (lexer.lookahead() == 34) {
-        stack.push(Interpolation(dollars, 0, 0, RAW));
+        nested.push(Interpolation(dollars, 0, 0, RAW));
         return RAW_START;
     }
     // two quotes are an empty string: nothing is opened
@@ -184,8 +184,8 @@ int CSharpScanner.interpolation_start(GRV_scan.ScanLexer lexer, int quotes) {
 }
 
 pub bytes CSharpScanner.save() {
-    bytes out = [quote_count % 256, stack.size()];
-    for (Interpolation one in stack) {
+    bytes out = [quote_count % 256, nested.size()];
+    for (Interpolation one in nested) {
         out.push(one.dollar_count % 256);
         out.push(one.open_brace_count % 256);
         out.push(one.quote_count % 256);
@@ -196,14 +196,14 @@ pub bytes CSharpScanner.save() {
 
 pub void CSharpScanner.restore(bytes state) {
     quote_count = 0;
-    stack = [];
+    nested = [];
     if (state.size() < 2) {
         return;
     }
     quote_count = state[0];
     for (int index in 0 .. state[1]) {
         int from = 2 + index * 4;
-        stack.push(Interpolation(state[from], state[from + 1], state[from + 2], state[from + 3]));
+        nested.push(Interpolation(state[from], state[from + 1], state[from + 2], state[from + 3]));
     }
 }
 
