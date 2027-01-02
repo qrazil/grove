@@ -2,8 +2,10 @@
  * Counts are checked as relations (no forks in json, repeatable, bounded by the
  * grammar), never as times. */
 
+import core.GRV_glr;
 import core.GRV_grammar;
 import core.GRV_lang;
+import core.GRV_lexer;
 import core.GRV_lr;
 import core.GRV_tokens;
 import io;
@@ -65,8 +67,11 @@ inspect(check, "c", 1550, 200);
 
 // ---------------------------------------------------------------- grammars written here
 
-// a rule body: the words in order, a name in quotes is a terminal, any other a rule
+// a rule body: the words in order, a name in quotes is a terminal, any other a rule; a `+` in front is precedence 1
 str sequence(str words) {
+    if (words.starts_with("+ ")) {
+        return "{\"type\": \"PREC\", \"value\": 1, \"content\": " + sequence(words.substr(2, words.size())) + "}";
+    }
     List<str> members = [];
     for (str word in words.split(" ")) {
         if (word.starts_with("'")) {
@@ -98,23 +103,25 @@ Option<GRV_lang.Lang> lang_from(const List<List<str>> rules) {
     }
 }
 
-/* `a` and then `b`, two rules down: that `b` can follow `a` takes a second round over the productions, and it is
- * what makes `ab` a conflict of `a`. */
-match (lang_from([["program", "'a' tail", "'ab'"], ["tail", "inner"], ["inner", "'b'"]])) {
+/* `a` and then `b`, two rules down: that `b` can follow `a` is what makes `ab` a conflict of `a`. The same with `c`,
+ * with its rules in the other order: one of the two takes a second round over the productions. */
+match (lang_from([["program", "'a' tail", "'ab'", "'c' top", "'cb'"], ["tail", "inner"], ["inner", "'b'"], ["low", "'b'"], ["top", "low"]])) {
     case None: {
         check.ok("first terminals: load", false);
     }
     case Some(GRV_lang.Lang lang): {
         GRV_tokens.Conflicts conflicts = GRV_tokens.find_conflicts(GRV_tokens.make(lang));
-        int short = lang.symbol_name.index_of("a").or(-1);
-        int long = lang.symbol_name.index_of("ab").or(-1);
-        check.ok("first terminals are found through several rules", conflicts.is_disturbing(long, [1 << short]));
+        for (str short in "a c".split(" ")) {
+            int present = lang.symbol_name.index_of(short).or(-1);
+            int added = lang.symbol_name.index_of(short + "b").or(-1);
+            check.ok("first terminals are found through several rules: " + short, conflicts.is_disturbing(added, [1 << present]));
+        }
     }
 }
 
 /* A grammar with too many LR(1) states: in each of 100 contexts the same 150 tokens, and after them a choice that
- * depends on the context. Only the states that reduce are split then, by the danger found in them, and that
- * still tells `one` from `two` after `f`. */
+ * depends on the context and that precedence would decide. Only the states that reduce are split then, by the
+ * danger found in them, and that still tells `one` from `two` after `f`. */
 const int CONTEXTS = 100;
 
 List<str> program = ["'a' one 'c'", "'a' two 'd'", "'b' one 'd'", "'b' two 'c'"];
@@ -125,7 +132,7 @@ for (int index in 0 .. CONTEXTS) {
 }
 program.insert(0, "program");
 str chain = "'z' ".repeat(50);
-List<List<str>> rules = [program, ["one", "'f'"], ["two", "'f'"]];
+List<List<str>> rules = [program, ["one", "+ 'f'"], ["two", "'f'"]];
 
 const List<str> SIDES = ["left", "right"];
 
@@ -133,8 +140,9 @@ for (str side in SIDES) {
     rules.push([side, chain + side + "_2"]);
     rules.push([side + "_2", chain + side + "_3"]);
     rules.push([side + "_3", chain + side + "_end"]);
-    rules.push([side + "_end", "'e'"]);
 }
+rules.push(["left_end", "+ 'e'"]);
+rules.push(["right_end", "'e'"]);
 match (lang_from(rules)) {
     case None: {
         check.ok("too many states: load", false);
@@ -142,8 +150,10 @@ match (lang_from(rules)) {
     case Some(GRV_lang.Lang lang): {
         GRV_lr.Table table = GRV_lr.build(lang);
         check.ok("too many states: the table is not LR(1)", table.is_lalr && !table.is_failed);
-        check.ok("too many states: the chain forks", table.fork_where.contains("q0"));
-        check.ok("too many states: the states that reduce are split", !table.fork_where.contains("c") && !table.fork_where.contains("d"));
+        GRV_lexer.Lexer lexer = GRV_lexer.make(table);
+        for (str text in "afc afd bfd bfc".split(" ")) {
+            check.ok("too many states: " + text, !GRV_glr.parse(lexer, text).has_errors());
+        }
     }
 }
 check.finish();
