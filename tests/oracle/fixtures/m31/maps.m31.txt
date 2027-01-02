@@ -1,0 +1,28 @@
+/* Loops over the entries of a map (m31 v0.17). The name ends in .txt so that a compiler from before them can format
+ * and lint this repository. */
+
+Map<str, int> ages = {"ann": 31, "bo": 7};
+Map<int, List<str>> names = {1: ["a"], 2: []};
+int total = 0;
+for (str name, int age in ages) {
+    total = total + age * name.size();
+}
+for (str name, _ in ages) {
+    print(name);
+}
+for (_, int age in ages) {
+    total = total + age;
+}
+for (int size, List<str> group in names) {
+    for (str name in group) {
+        print(name + str(size));
+    }
+}
+for (_, io.Error failure in book.failures()) {
+    print(failure.to_str());
+}
+
+OrderedMap<str, int> order = {"z": 1};
+FlatList<Point> path = [Point(1, 2)];
+Arena work = Arena();
+Point near = stack(Point(3, 4));

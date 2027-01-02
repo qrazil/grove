@@ -1,5 +1,5 @@
 @@ m31 tests/oracle/fixtures/m31/declarations.m31
-(source_file	0-1036
+(source_file	0-1185
   (comment	0-67)
   (import_declaration	69-79
     path: (module_path	76-78
@@ -102,126 +102,162 @@
                 left: (identifier	509-513)
                 right: (identifier	516-520))))
           right: (identifier	524-529)))))
-  (struct_declaration	534-597
-    name: (type_identifier	545-549)
-    type_parameters: (type_parameters	549-555
-      (type_identifier	550-551)
-      (type_identifier	553-554))
-    body: (field_declaration_list	556-597
-      (field_declaration	562-568
-        type: (type_identifier	562-567))
-      (field_declaration	573-581
-        type: (type_identifier	573-574)
-        name: (identifier	575-580))
-      (field_declaration	586-595
-        type: (type_identifier	586-587)
-        name: (identifier	588-594))))
-  (function_declaration	599-652
-    return_type: (type_identifier	599-600)
-    receiver: (receiver	601-611
-      type: (type_identifier	601-605)
-      type_parameters: (type_parameters	605-611
-        (type_identifier	606-607)
-        (type_identifier	609-610)))
-    name: (identifier	612-616)
-    parameters: (parameter_list	616-618)
-    body: (block	619-652
-      (return_statement	625-650
-        (field_expression	632-649
-          value: (call_expression	632-643
-            function: (identifier	632-637)
-            arguments: (argument_list	637-643
-              (this	638-642)))
-          field: (field_identifier	644-649)))))
-  (interface_declaration	654-742
-    name: (type_identifier	664-669)
-    body: (method_signature_list	670-742
-      (method_signature	676-687
-        return_type: (primitive_type	676-679)
-        name: (identifier	680-684)
-        parameters: (parameter_list	684-686))
-      (method_signature	692-740
-        return_type: (primitive_type	692-696)
-        name: (identifier	697-708)
-        parameters: (parameter_list	708-739
-          (parameter	709-726
-            type: (type_identifier	715-720)
-            name: (identifier	721-726))
-          (parameter	728-738
-            type: (primitive_type	728-731)
-            name: (identifier	732-738))))))
-  (enum_declaration	744-816
-    (visibility_modifier	744-747)
-    name: (type_identifier	753-759)
-    type_parameters: (type_parameters	759-762
-      (type_identifier	760-761))
-    body: (enum_variant_list	763-816
-      (enum_variant	769-775
-        name: (identifier	769-774))
-      (enum_variant	780-799
-        name: (identifier	780-786)
-        payload: (type_identifier	787-792)
-        payload: (primitive_type	794-797))
-      (enum_variant	804-814
-        name: (identifier	804-810)
-        payload: (type_identifier	811-812))))
-  (distinct_declaration	818-837
-    type: (primitive_type	827-830)
-    name: (type_identifier	831-836))
-  (distinct_declaration	839-865
-    type: (generic_type	848-859
-      type: (type_identifier	848-852)
-      type_arguments: (type_arguments	852-859
-        (type_identifier	853-858)))
-    name: (type_identifier	860-864))
-  (function_declaration	867-931
-    return_type: (type_identifier	867-868)
-    name: (identifier	869-873)
-    type_parameters: (type_parameters	873-876
-      (type_identifier	874-875))
-    parameters: (parameter_list	876-902
-      (parameter	877-890
-        type: (generic_type	877-884
-          type: (type_identifier	877-881)
-          type_arguments: (type_arguments	881-884
-            (type_identifier	882-883)))
-        name: (identifier	885-890))
-      (parameter	892-901
-        type: (primitive_type	892-895)
-        name: (identifier	896-901)))
-    body: (block	903-931
-      (return_statement	909-929
-        (index_expression	916-928
-          value: (identifier	916-921)
-          index: (identifier	922-927)))))
-  (function_declaration	933-1003
-    (visibility_modifier	933-936)
-    return_type: (generic_type	937-958
-      type: (type_identifier	937-943)
-      type_arguments: (type_arguments	943-958
-        (primitive_type	944-947)
-        (scoped_type_identifier	949-957
-          module: (identifier	949-951)
-          name: (type_identifier	952-957))))
-    name: (identifier	959-963)
-    parameters: (parameter_list	963-973
-      (parameter	964-972
-        type: (primitive_type	964-967)
-        name: (identifier	968-972)))
-    body: (block	974-1003
-      (return_statement	980-1001
-        (call_expression	987-1000
-          function: (field_expression	987-994
-            value: (identifier	987-989)
-            field: (field_identifier	990-994))
-          arguments: (argument_list	994-1000
-            (identifier	995-999))))))
-  (function_declaration	1005-1023
-    return_type: (primitive_type	1005-1009)
-    name: (identifier	1010-1017)
-    parameters: (parameter_list	1017-1019)
-    body: (block	1020-1023))
-  (expression_statement	1025-1035
-    (call_expression	1025-1034
-      function: (identifier	1025-1032)
-      arguments: (argument_list	1032-1034))))
+  (function_declaration	534-611
+    (visibility_modifier	534-537)
+    return_type: (generic_type	544-553
+      type: (type_identifier	544-548)
+      type_arguments: (type_arguments	548-553
+        (primitive_type	549-552)))
+    receiver: (receiver	554-559
+      type: (type_identifier	554-559))
+    name: (identifier	560-565)
+    parameters: (parameter_list	565-584
+      (parameter	566-583
+        type: (type_identifier	572-577)
+        name: (identifier	578-583)))
+    body: (block	585-611
+      (return_statement	591-609
+        (list_literal	598-608
+          (string_literal	599-602
+            (string_content	600-601))
+          (string_literal	604-607
+            (string_content	605-606))))))
+  (struct_declaration	613-676
+    name: (type_identifier	624-628)
+    type_parameters: (type_parameters	628-634
+      (type_identifier	629-630)
+      (type_identifier	632-633))
+    body: (field_declaration_list	635-676
+      (field_declaration	641-647
+        type: (type_identifier	641-646))
+      (field_declaration	652-660
+        type: (type_identifier	652-653)
+        name: (identifier	654-659))
+      (field_declaration	665-674
+        type: (type_identifier	665-666)
+        name: (identifier	667-673))))
+  (function_declaration	678-731
+    return_type: (type_identifier	678-679)
+    receiver: (receiver	680-690
+      type: (type_identifier	680-684)
+      type_parameters: (type_parameters	684-690
+        (type_identifier	685-686)
+        (type_identifier	688-689)))
+    name: (identifier	691-695)
+    parameters: (parameter_list	695-697)
+    body: (block	698-731
+      (return_statement	704-729
+        (field_expression	711-728
+          value: (call_expression	711-722
+            function: (identifier	711-716)
+            arguments: (argument_list	716-722
+              (this	717-721)))
+          field: (field_identifier	723-728)))))
+  (function_declaration	733-779
+    return_type: (type_identifier	739-740)
+    receiver: (receiver	741-751
+      type: (type_identifier	741-745)
+      type_parameters: (type_parameters	745-751
+        (type_identifier	746-747)
+        (type_identifier	749-750)))
+    name: (identifier	752-755)
+    parameters: (parameter_list	755-757)
+    body: (block	758-779
+      (return_statement	764-777
+        (identifier	771-776))))
+  (interface_declaration	781-891
+    name: (type_identifier	791-796)
+    body: (method_signature_list	797-891
+      (method_signature	803-814
+        return_type: (primitive_type	803-806)
+        name: (identifier	807-811)
+        parameters: (parameter_list	811-813))
+      (method_signature	819-836
+        return_type: (primitive_type	825-828)
+        name: (identifier	829-833)
+        parameters: (parameter_list	833-835))
+      (method_signature	841-889
+        return_type: (primitive_type	841-845)
+        name: (identifier	846-857)
+        parameters: (parameter_list	857-888
+          (parameter	858-875
+            type: (type_identifier	864-869)
+            name: (identifier	870-875))
+          (parameter	877-887
+            type: (primitive_type	877-880)
+            name: (identifier	881-887))))))
+  (enum_declaration	893-965
+    (visibility_modifier	893-896)
+    name: (type_identifier	902-908)
+    type_parameters: (type_parameters	908-911
+      (type_identifier	909-910))
+    body: (enum_variant_list	912-965
+      (enum_variant	918-924
+        name: (identifier	918-923))
+      (enum_variant	929-948
+        name: (identifier	929-935)
+        payload: (type_identifier	936-941)
+        payload: (primitive_type	943-946))
+      (enum_variant	953-963
+        name: (identifier	953-959)
+        payload: (type_identifier	960-961))))
+  (distinct_declaration	967-986
+    type: (primitive_type	976-979)
+    name: (type_identifier	980-985))
+  (distinct_declaration	988-1014
+    type: (generic_type	997-1008
+      type: (type_identifier	997-1001)
+      type_arguments: (type_arguments	1001-1008
+        (type_identifier	1002-1007)))
+    name: (type_identifier	1009-1013))
+  (function_declaration	1016-1080
+    return_type: (type_identifier	1016-1017)
+    name: (identifier	1018-1022)
+    type_parameters: (type_parameters	1022-1025
+      (type_identifier	1023-1024))
+    parameters: (parameter_list	1025-1051
+      (parameter	1026-1039
+        type: (generic_type	1026-1033
+          type: (type_identifier	1026-1030)
+          type_arguments: (type_arguments	1030-1033
+            (type_identifier	1031-1032)))
+        name: (identifier	1034-1039))
+      (parameter	1041-1050
+        type: (primitive_type	1041-1044)
+        name: (identifier	1045-1050)))
+    body: (block	1052-1080
+      (return_statement	1058-1078
+        (index_expression	1065-1077
+          value: (identifier	1065-1070)
+          index: (identifier	1071-1076)))))
+  (function_declaration	1082-1152
+    (visibility_modifier	1082-1085)
+    return_type: (generic_type	1086-1107
+      type: (type_identifier	1086-1092)
+      type_arguments: (type_arguments	1092-1107
+        (primitive_type	1093-1096)
+        (scoped_type_identifier	1098-1106
+          module: (identifier	1098-1100)
+          name: (type_identifier	1101-1106))))
+    name: (identifier	1108-1112)
+    parameters: (parameter_list	1112-1122
+      (parameter	1113-1121
+        type: (primitive_type	1113-1116)
+        name: (identifier	1117-1121)))
+    body: (block	1123-1152
+      (return_statement	1129-1150
+        (call_expression	1136-1149
+          function: (field_expression	1136-1143
+            value: (identifier	1136-1138)
+            field: (field_identifier	1139-1143))
+          arguments: (argument_list	1143-1149
+            (identifier	1144-1148))))))
+  (function_declaration	1154-1172
+    return_type: (primitive_type	1154-1158)
+    name: (identifier	1159-1166)
+    parameters: (parameter_list	1166-1168)
+    body: (block	1169-1172))
+  (expression_statement	1174-1184
+    (call_expression	1174-1183
+      function: (identifier	1174-1181)
+      arguments: (argument_list	1181-1183))))

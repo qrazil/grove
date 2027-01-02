@@ -88,6 +88,7 @@ m31	tests/oracle/fixtures/m31/statements.m31
 m31	tests/oracle/fixtures/m31/expressions.m31
 m31	tests/oracle/fixtures/m31/literals.m31
 m31	tests/oracle/fixtures/m31/prim.m31.txt
+m31	tests/oracle/fixtures/m31/maps.m31.txt
 yaml	tests/oracle/fixtures/yaml/service.yaml
 yaml	tests/oracle/fixtures/yaml/blocks.yml
 yaml	tests/oracle/fixtures/yaml/flow.yaml

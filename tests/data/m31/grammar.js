@@ -1,5 +1,5 @@
 /**
- * @file The m31 language (syntax of v0.15 and v0.16), a tree-sitter grammar.
+ * @file The m31 language (syntax of v0.15 to v0.17), a tree-sitter grammar.
  * @license MIT
  *
  * After a change, in a scratch directory with `npm install tree-sitter-cli` (0.27.3 was used):
@@ -76,7 +76,7 @@ module.exports = grammar({
 
     function_declaration: $ => seq(
       optional($.visibility_modifier),
-      optional('static'),
+      optional(choice('static', 'const')),
       field('return_type', $._type),
       optional(seq(field('receiver', $.receiver), '.')),
       field('name', $.identifier),
@@ -177,6 +177,7 @@ module.exports = grammar({
     method_signature_list: $ => seq('{', repeat($.method_signature), '}'),
 
     method_signature: $ => seq(
+      optional('const'),
       field('return_type', $._type),
       field('name', $.identifier),
       field('parameters', $.parameter_list),
@@ -306,10 +307,22 @@ module.exports = grammar({
     for_statement: $ => seq(
       'for',
       '(',
-      field('type', $._type),
-      field('name', $.identifier),
-      'in',
-      field('value', choice($.expression, $.range_expression)),
+      choice(
+        seq(
+          field('type', $._type),
+          field('name', $.identifier),
+          'in',
+          field('value', choice($.expression, $.range_expression)),
+        ),
+        // over the entries of a map
+        seq(
+          field('key', choice($.binding, $.discard)),
+          ',',
+          field('entry', choice($.binding, $.discard)),
+          'in',
+          field('value', $.expression),
+        ),
+      ),
       ')',
       field('body', $.block),
     ),

@@ -54,6 +54,8 @@ match (GRV_grammar.load(read_or_empty("tests/data/m31/grammar.json"))) {
         edit(check, lexer, source, "total + step_size", "total + step_size * 2");
         edit(check, lexer, source, "angle < 0", "is_less(angle < 0, most > 1)");
         edit(check, lexer, source, "            total = total / 2;\n", "");
+        edit(check, lexer, source, "int run(", "const int Step.run(");
+        edit(check, lexer, source, "for (Step step in steps)", "for (_, Step step in steps)");
     }
 }
 check.finish();
