@@ -65,7 +65,7 @@ void ask(GRV_med.Backend backend, str language, str path) {
     int count = backend.highlights(1, 0, lines.size()).size();
     told.push("all " + since(began) + " (" + str(count) + ")");
     settle(backend, 1);
-    List<str> changed = lines.slice(0, lines.size());
+    List<str> changed = clone(lines);
     changed[middle] = "x" + changed[middle];
     began = timer.monotonic_ns();
     int version = backend.version(1);

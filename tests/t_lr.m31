@@ -5,6 +5,7 @@
 import core.GRV_grammar;
 import core.GRV_lang;
 import core.GRV_lr;
+import core.GRV_tokens;
 import io;
 import tests.GRV_check;
 
@@ -61,4 +62,88 @@ void inspect(GRV_check.Check check, str language, int states_at_most, int forks_
 inspect(check, "json", 40, 0);
 inspect(check, "lua", 330, 8);
 inspect(check, "c", 1550, 200);
+
+// ---------------------------------------------------------------- grammars written here
+
+// a rule body: the words in order, a name in quotes is a terminal, any other a rule
+str sequence(str words) {
+    List<str> members = [];
+    for (str word in words.split(" ")) {
+        if (word.starts_with("'")) {
+            members.push("{\"type\": \"STRING\", \"value\": \"" + word.substr(1, word.size() - 1) + "\"}");
+        } else {
+            members.push("{\"type\": \"SYMBOL\", \"name\": \"" + word + "\"}");
+        }
+    }
+    return "{\"type\": \"SEQ\", \"members\": [" + members.join(", ") + "]}";
+}
+
+// each rule is its name and its alternatives
+Option<GRV_lang.Lang> lang_from(List<List<str>> rules) {
+    List<str> bodies = [];
+    for (List<str> rule in rules) {
+        List<str> choices = [];
+        for (int index in 1 .. rule.size()) {
+            choices.push(sequence(rule[index]));
+        }
+        bodies.push("\"" + rule[0] + "\": {\"type\": \"CHOICE\", \"members\": [" + choices.join(", ") + "]}");
+    }
+    match (GRV_grammar.load("{\"name\": \"made\", \"rules\": {" + bodies.join(", ") + "}}")) {
+        case Err(str reason): {
+            return Option<GRV_lang.Lang>.None;
+        }
+        case Ok(GRV_grammar.Grammar grammar): {
+            return Option<GRV_lang.Lang>.Some(GRV_lang.build(grammar));
+        }
+    }
+}
+
+/* `a` and then `b`, two rules down: that `b` can follow `a` takes a second round over the productions, and it is
+ * what makes `ab` a conflict of `a`. */
+match (lang_from([["program", "'a' tail", "'ab'"], ["tail", "inner"], ["inner", "'b'"]])) {
+    case None: {
+        check.ok("first terminals: load", false);
+    }
+    case Some(GRV_lang.Lang lang): {
+        GRV_tokens.Conflicts conflicts = GRV_tokens.find_conflicts(GRV_tokens.make(lang));
+        int short = lang.symbol_name.index_of("a").or(-1);
+        int long = lang.symbol_name.index_of("ab").or(-1);
+        check.ok("first terminals are found through several rules", conflicts.is_disturbing(long, [1 << short]));
+    }
+}
+
+/* A grammar with too many LR(1) states: in each of 100 contexts the same 150 tokens, and after them a choice that
+ * depends on the context. Only the states that reduce are split then, by the danger found in them, and that
+ * still tells `one` from `two` after `f`. */
+const int CONTEXTS = 100;
+
+List<str> program = ["'a' one 'c'", "'a' two 'd'", "'b' one 'd'", "'b' two 'c'"];
+for (int index in 0 .. CONTEXTS) {
+    str opening = "'p" + str(index) + "' ";
+    program.push(opening + "left 'q" + str(index) + "'");
+    program.push(opening + "right 'q" + str((index + 1) % CONTEXTS) + "'");
+}
+program.insert(0, "program");
+str chain = "'z' ".repeat(50);
+List<List<str>> rules = [program, ["one", "'f'"], ["two", "'f'"]];
+
+const List<str> SIDES = ["left", "right"];
+
+for (str side in SIDES) {
+    rules.push([side, chain + side + "_2"]);
+    rules.push([side + "_2", chain + side + "_3"]);
+    rules.push([side + "_3", chain + side + "_end"]);
+    rules.push([side + "_end", "'e'"]);
+}
+match (lang_from(rules)) {
+    case None: {
+        check.ok("too many states: load", false);
+    }
+    case Some(GRV_lang.Lang lang): {
+        GRV_lr.Table table = GRV_lr.build(lang);
+        check.ok("too many states: the table is not LR(1)", table.is_lalr && !table.is_failed);
+        check.ok("too many states: the chain forks", table.fork_where.contains("q0"));
+        check.ok("too many states: the states that reduce are split", !table.fork_where.contains("c") && !table.fork_where.contains("d"));
+    }
+}
 check.finish();

@@ -61,7 +61,7 @@ int middle = lines.size() / 2;
 began = timer.monotonic_ns();
 int count = backend.highlights(1, middle, middle + 60).size();
 print("highlights of 60 rows us " + str((timer.monotonic_ns() - began) / 1000) + " spans " + str(count));
-List<str> changed = lines.slice(0, lines.size());
+List<str> changed = clone(lines);
 changed[middle] = changed[middle] + " ";
 began = timer.monotonic_ns();
 backend.edit(1, GRV_med.Edit(middle, lines[middle].size(), middle, lines[middle].size(), middle, lines[middle].size() + 1), changed);

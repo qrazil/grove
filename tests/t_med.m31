@@ -101,10 +101,10 @@ check.ok("a big document takes several ticks", ticks > 1);
 check.ok("and finishes", is_done);
 check.eq_int("every number is highlighted", count_of(backend.highlights(2, 0, total + 1), "number"), total);
 // an edit in the middle of a slice restarts it from the new text, and the final answers are the new text's
-List<str> second = big.slice(0, big.size());
+List<str> second = clone(big);
 backend.parse(3, "json", second);
 backend.did_tick(1);
-List<str> changed = second.slice(0, second.size());
+List<str> changed = clone(second);
 changed[10] = "  {\"k\": 10, \"v\": [true, false, 5, 6]},";
 backend.edit(3, GRV_med.Edit(10, 0, 10, second[10].size(), 10, changed[10].size()), changed);
 int more = 0;
@@ -133,10 +133,10 @@ List<str> base = ["{\"a\": [1, true],", " \"b\": 22}"];
 small.parse(1, "json", base);
 small.did_tick(1000000);
 str before = show(small.highlights(1, 0, 1));
-List<str> current = base.slice(0, base.size());
+List<str> current = clone(base);
 for (int round in 0 .. 60) {
     str digit = str(round % 10);
-    List<str> next = current.slice(0, current.size());
+    List<str> next = clone(current);
     next[1] = " \"b\": 2" + digit + "}";
     small.edit(1, GRV_med.Edit(1, 6, 1, current[1].size() - 1, 1, next[1].size() - 1), next);
     current = next;

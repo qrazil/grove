@@ -209,7 +209,7 @@ void Finder.find_edges(List<int> edge, bool is_last) {
                 step = step + lang.prod_length[prod] - 1;
             }
             int place = (lang.prod_lhs[prod] - lang.term_count) * width;
-            List<int> before = edge.slice(place, place + width);
+            List<int> before = clone(edge.slice(place, place + width));
             include_edge(edge, place, lang.step_symbol[step], edge);
             for (int index in 0 .. width) {
                 did_change = did_change || edge[place + index] != before[index];

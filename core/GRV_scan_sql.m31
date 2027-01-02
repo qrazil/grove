@@ -84,5 +84,5 @@ str scan_tag(GRV_scan.ScanLexer lexer) {
         return "";
     }
     lexer.advance(false);
-    return lexer.text.substr(from, lexer.position);
+    return clone(lexer.text.substr(from, lexer.position));
 }

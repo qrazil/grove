@@ -209,14 +209,14 @@ void Query.tokenize(str source) {
                 fail(from - 1, "a capture needs a name");
                 return;
             }
-            add_token(T_CAPTURE, source.substr(from, index), from - 1);
+            add_token(T_CAPTURE, clone(source.substr(from, index)), from - 1);
         } else if (code == 35) {
             int from = index;
             index = index + 1;
             while (index < size && (is_name_char(source.byte_at(index)) || source.byte_at(index) == 63 || source.byte_at(index) == 33 || source.byte_at(index) == 46)) {
                 index = index + 1;
             }
-            add_token(T_PREDICATE, source.substr(from + 1, index), from);
+            add_token(T_PREDICATE, clone(source.substr(from + 1, index)), from);
         } else if (code == 46) {
             add_token(T_DOT, ".", index);
             index = index + 1;
@@ -239,10 +239,10 @@ void Query.tokenize(str source) {
                 index = index + 1;
             }
             if (index < size && source.byte_at(index) == 58) {
-                add_token(T_FIELD, source.substr(from, index), from);
+                add_token(T_FIELD, clone(source.substr(from, index)), from);
                 index = index + 1;
             } else {
-                add_token(T_NAME, source.substr(from, index), from);
+                add_token(T_NAME, clone(source.substr(from, index)), from);
             }
         } else {
             fail(index, "unexpected character");
@@ -833,7 +833,7 @@ void Run.collect(View view, List<View> out, int from, int last) {
                 }
             }
             if (has_supers && super_names.contains(lang.symbol_name[tree.node_symbol[kid]])) {
-                supers = supers.slice(0, supers.size());
+                supers = clone(supers);
                 supers.push(lang.symbol_name[tree.node_symbol[kid]]);
             }
             parent = kid;
@@ -1398,7 +1398,7 @@ void Run.visit(View view, int around) {
     str type_name = type_of(view);
     List<int> typed = query.by_type.get(type_name).or([]);
     if (view.supers.size() > 0) {
-        typed = typed.slice(0, typed.size());
+        typed = clone(typed);
         for (str super_name in view.supers) {
             for (int pattern in query.by_type.get(super_name).or([])) {
                 if (!typed.contains(pattern)) {
@@ -1510,7 +1510,7 @@ List<Cap> joined(List<Cap> first, List<Cap> second) {
 }
 
 List<Cap> clone_caps(List<Cap> caps) {
-    return caps.slice(0, caps.size());
+    return clone(caps);
 }
 
 // ---------------------------------------------------------------- predicates

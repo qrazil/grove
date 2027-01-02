@@ -79,7 +79,7 @@ check.ok("the last span on a place is the inner language's", spans[spans.size() 
 int version = backend.version(1);
 check.ok("asking again starts nothing", !backend.did_tick(1000000) && backend.version(1) == version);
 // typing in the fenced code: the old layer answers until the tick, then the new text does
-List<str> edited = lines.slice(0, lines.size());
+List<str> edited = clone(lines);
 edited[9] = "int xy = 423;";
 backend.edit(1, GRV_med.Edit(9, 4, 9, 11, 9, 13), edited);
 check.ok("the layer still answers after an edit", count_of(backend.highlights(1, 0, lines.size() - 1), "number") > 0);

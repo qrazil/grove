@@ -98,7 +98,7 @@ int DockerfileScanner.scan_content(GRV_scan.ScanLexer lexer, List<bool> valid) {
             matched = matched + 1;
         }
         if (matched == wanted.size()) {
-            heredocs = heredocs.slice(1, heredocs.size());
+            heredocs.remove_at(0);
             if (heredocs.size() > 0) {
                 is_stripping = heredocs[0][0] == 45;
             } else {

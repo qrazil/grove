@@ -1334,7 +1334,7 @@ pub Table build(GRV_lang.Lang lang) {
     gen.find_danger();
     List<List<int>> nearby = [];
     for (List<int> bits in gen.danger) {
-        nearby.push(bits.slice(0, bits.size()));
+        nearby.push(clone(bits));
     }
     gen.spread_danger();
     table = Table(lang);

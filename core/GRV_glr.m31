@@ -267,7 +267,7 @@ List<Path> Parser.paths_down(int head, int count) {
             int link = graph.other[entry];
             while (link >= 0 && open.size() < MAX_PATHS) {
                 Path branch = Path(entry);
-                branch.nodes = path.nodes.slice(0, path.nodes.size());
+                branch.nodes = clone(path.nodes);
                 branch.seen = path.seen;
                 branch.dyn = path.dyn;
                 take_link(branch, link);
@@ -1195,7 +1195,7 @@ void Parser.recover() {
 void Parser.compact_stack() {
     Stack fresh = Stack();
     Map<int, int> moved = {};
-    List<int> tops = heads.slice(0, heads.size());
+    List<int> tops = clone(heads);
     // the rows of further links, and the entries they belong to
     List<int> links = [];
     List<int> owners = [];

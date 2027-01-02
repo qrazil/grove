@@ -164,7 +164,7 @@ for (int step in 0 .. edits) {
     while (column < line.size() && (line.byte_at(column) & 192) == 128) {
         column = column + 1;
     }
-    List<str> changed = lines.slice(0, row);
+    List<str> changed = clone(lines.slice(0, row));
     str kind = "";
     int new_row = row;
     int new_column = 0;

@@ -49,4 +49,6 @@ check.eq_int("and the state is the initial one", scanner.save().size(), 3);
 scanner.restore(saved);
 check.eq_str("a restored state saves the same", scanner.save().hex(), saved.hex());
 check.eq_int("and closes the first heredoc", run(scanner, "A", 0, [1, 2])[0], 2);
+check.eq_int("another marker after that", run(scanner, " <<D", 0, [0])[0], 0);
+check.eq_int("waits behind the second heredoc", scanner.save().size(), 11);
 check.finish();

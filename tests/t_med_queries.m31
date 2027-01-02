@@ -51,7 +51,7 @@ void survive(GRV_check.Check check, GRV_med.Backend backend, str language, str n
     settle(backend, 3, 1);
     str before = shown(backend.highlights(3, middle, middle + 2));
     check.ok(name + ": colours", before != "");
-    List<str> changed = lines.slice(0, lines.size());
+    List<str> changed = clone(lines);
     changed[middle] = "x" + changed[middle];
     backend.edit(3, GRV_med.Edit(middle, 0, middle, 0, middle, 1), changed);
     settle(backend, 3, 2);

@@ -411,7 +411,7 @@ pub List<int> Lexer.ends(int node, List<int> starts) {
         List<int> frontier = starts;
         List<int> out = [];
         if (type_kind == GRV_grammar.REPEAT) {
-            out = starts.slice(0, starts.size());
+            out = clone(starts);
         }
         while (frontier.size() > 0) {
             List<int> fresh = [];

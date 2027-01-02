@@ -118,7 +118,7 @@ str scan_name(GRV_scan.ScanLexer lexer) {
     while (is_name_char(lexer.lookahead())) {
         lexer.advance(false);
     }
-    return lexer.text.substr(from, lexer.position);
+    return clone(lexer.text.substr(from, lexer.position));
 }
 
 // the target of `<?target ...?>`: not `xml`, and not `xml-model` or `xml-stylesheet` where those are tokens

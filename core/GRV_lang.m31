@@ -304,7 +304,7 @@ List<List<int>> Lang.cross(List<List<int>> left, List<List<int>> right) {
     List<List<int>> out = [];
     for (List<int> first_alt in left) {
         for (List<int> second_alt in right) {
-            List<int> joined = first_alt.slice(0, first_alt.size());
+            List<int> joined = clone(first_alt);
             int dyn = first_alt[0];
             if (second_alt[0] * second_alt[0] > dyn * dyn) {
                 dyn = second_alt[0];

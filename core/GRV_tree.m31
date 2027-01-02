@@ -146,7 +146,7 @@ int Tree.append(int symbol, int prod, int left, List<int> middle, int right, int
     int made = build(symbol, prod, pair, node_flags, reduce_lookahead);
     while (above.size() > 0) {
         int node = above.pop();
-        List<int> upper = kids.slice(kid_at[node], kid_at[node] + kid_count[node] - 1);
+        List<int> upper = clone(kids.slice(kid_at[node], kid_at[node] + kid_count[node] - 1));
         upper.push(made);
         made = build(symbol, prod, upper, node_flags, reduce_lookahead);
     }
