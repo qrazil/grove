@@ -17,7 +17,7 @@ static Point Point.origin() {
     return Point(0);
 }
 
-const int Point.distance(const Point other, int scale = 1) {
+int Point.distance(const Point other, int scale = 1) {
     int across = x - other.x;
     int down = y - other.y;
     return (across * across + down * down) * scale;

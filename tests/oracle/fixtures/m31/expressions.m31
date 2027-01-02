@@ -20,11 +20,11 @@ bool is_less(bool is_one, bool is_two) {
     return !is_one && is_two;
 }
 
-int size(const List<List<int>> grid) {
+int size(List<List<int>> grid) {
     return grid.size();
 }
 
-Option<int> first(const Map<str, int> table) {
+Option<int> first(Map<str, int> table) {
     int found = table.get("one")?;
     return Option<int>.Some(found + 1);
 }
