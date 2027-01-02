@@ -85,7 +85,7 @@ int JsScanner.skip_blanks(GRV_scan.ScanLexer lexer, bool is_consuming) {
 }
 
 // true: insert a semicolon here
-bool JsScanner.is_semicolon_here(GRV_scan.ScanLexer lexer, List<bool> valid) {
+bool JsScanner.is_semicolon_here(GRV_scan.ScanLexer lexer, const List<bool> valid) {
     lexer.mark_end();
     while (true) {
         int code = lexer.lookahead();
@@ -179,7 +179,7 @@ bool JsScanner.is_semicolon_here(GRV_scan.ScanLexer lexer, List<bool> valid) {
     return true;
 }
 
-bool JsScanner.is_ternary_here(GRV_scan.ScanLexer lexer) {
+const bool JsScanner.is_ternary_here(GRV_scan.ScanLexer lexer) {
     while (is_space(lexer.lookahead())) {
         lexer.advance(true);
     }
@@ -211,7 +211,7 @@ bool JsScanner.is_ternary_here(GRV_scan.ScanLexer lexer) {
     return true;
 }
 
-pub int JsScanner.scan(GRV_scan.ScanLexer lexer, List<bool> valid) {
+pub int JsScanner.scan(GRV_scan.ScanLexer lexer, const List<bool> valid) {
     if (valid[TEMPLATE_CHARS]) {
         if (valid[AUTOMATIC_SEMICOLON]) {
             return -1;
@@ -244,12 +244,12 @@ pub int JsScanner.scan(GRV_scan.ScanLexer lexer, List<bool> valid) {
     return -1;
 }
 
-pub bytes JsScanner.save() {
+pub const bytes JsScanner.save() {
     bytes out = [];
     return out;
 }
 
-pub void JsScanner.restore(bytes state) {
+pub const void JsScanner.restore(const bytes state) {
 }
 
 /// C's iswspace for the code points that matter

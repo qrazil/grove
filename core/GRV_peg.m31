@@ -32,7 +32,7 @@ pub type Tree {
     pub bool is_too_deep = false;
 }
 
-pub int Tree.add(int rule_index, int from, int finish, List<int> children) {
+pub int Tree.add(int rule_index, int from, int finish, const List<int> children) {
     rule.push(rule_index);
     start.push(from);
     stop.push(finish);
@@ -53,14 +53,14 @@ pub int Tree.add(int rule_index, int from, int finish, List<int> children) {
     return self;
 }
 
-str Tree.type_of(int node) {
+const str Tree.type_of(int node) {
     if (alias[node] >= 0) {
         return grammar.strings[alias[node]];
     }
     return grammar.rule_name[rule[node]];
 }
 
-void Tree.dump(int node, int depth, List<str> lines) {
+const void Tree.dump(int node, int depth, List<str> lines) {
     str line = "  ".repeat(depth);
     if (field[node] >= 0) {
         line = line + grammar.strings[field[node]] + ": ";
@@ -76,7 +76,7 @@ void Tree.dump(int node, int depth, List<str> lines) {
 }
 
 /// The named nodes, one per line, indented, with field names and byte ranges: the format of tests/oracle/dump_sexp.lua.
-pub str Tree.sexp() {
+pub const str Tree.sexp() {
     List<str> lines = [];
     dump(root, 0, lines);
     return lines.join("\n");

@@ -15,7 +15,7 @@ const int ERROR_RECOVERY = 2;
 pub type CssScanner {
 }
 
-pub int CssScanner.scan(GRV_scan.ScanLexer lexer, List<bool> valid) {
+pub int CssScanner.scan(GRV_scan.ScanLexer lexer, const List<bool> valid) {
     if (valid[ERROR_RECOVERY]) {
         return -1;
     }
@@ -65,12 +65,12 @@ pub int CssScanner.scan(GRV_scan.ScanLexer lexer, List<bool> valid) {
     return -1;
 }
 
-pub bytes CssScanner.save() {
+pub const bytes CssScanner.save() {
     bytes out = [];
     return out;
 }
 
-pub void CssScanner.restore(bytes state) {
+pub void CssScanner.restore(const bytes state) {
 }
 
 void skip_space(GRV_scan.ScanLexer lexer) {

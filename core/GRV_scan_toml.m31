@@ -17,7 +17,7 @@ const int LITERAL_END = 4;
 pub type TomlScanner {
 }
 
-pub int TomlScanner.scan(GRV_scan.ScanLexer lexer, List<bool> valid) {
+pub int TomlScanner.scan(GRV_scan.ScanLexer lexer, const List<bool> valid) {
     if (valid[BASIC_END] && lexer.lookahead() == 34) {
         return scan_quotes(lexer, 34, BASIC_CONTENT, BASIC_END);
     }
@@ -41,12 +41,12 @@ pub int TomlScanner.scan(GRV_scan.ScanLexer lexer, List<bool> valid) {
     return -1;
 }
 
-pub bytes TomlScanner.save() {
+pub const bytes TomlScanner.save() {
     bytes out = [];
     return out;
 }
 
-pub void TomlScanner.restore(bytes state) {
+pub void TomlScanner.restore(const bytes state) {
 }
 
 // at a quote inside a multi-line string: content, or the end if it is one of exactly three

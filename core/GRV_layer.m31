@@ -29,7 +29,7 @@ pub type Layer {
 }
 
 /// The document offset where something that starts at `offset` of the layer's text starts.
-pub int Layer.start_in_document(int offset) {
+pub const int Layer.start_in_document(int offset) {
     int left = offset;
     for (int index in 0 .. starts.size()) {
         int length = stops[index] - starts[index];
@@ -42,7 +42,7 @@ pub int Layer.start_in_document(int offset) {
 }
 
 /// The document offset where something that ends at `offset` of the layer's text ends.
-pub int Layer.stop_in_document(int offset) {
+pub const int Layer.stop_in_document(int offset) {
     int left = offset;
     for (int index in 0 .. starts.size()) {
         int length = stops[index] - starts[index];
@@ -55,7 +55,7 @@ pub int Layer.stop_in_document(int offset) {
 }
 
 /// The offset in the layer's text of the first byte of it that is at `position` of the document or after.
-pub int Layer.offset_of(int position) {
+pub const int Layer.offset_of(int position) {
     int before = 0;
     for (int index in 0 .. starts.size()) {
         if (position <= starts[index]) {
@@ -70,7 +70,7 @@ pub int Layer.offset_of(int position) {
 }
 
 /// Does the layer have bytes in [from, upto) of the document.
-pub bool Layer.is_meeting(int from, int upto) {
+pub const bool Layer.is_meeting(int from, int upto) {
     return starts[0] < upto && stops[stops.size() - 1] > from;
 }
 
@@ -191,7 +191,7 @@ pub bool Layer.has_parsed_after(GRV_lexer.Lexer lexer, int budget_ns) {
 }
 
 /// The document's bytes a list of ranges holds, joined.
-pub str text_of(str document, List<int> starts, List<int> stops) {
+pub str text_of(str document, const List<int> starts, const List<int> stops) {
     List<str> parts = [];
     for (int index in 0 .. starts.size()) {
         parts.push(document.substr(starts[index], stops[index]));

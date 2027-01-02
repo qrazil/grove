@@ -119,13 +119,13 @@ void MarkdownScanner.push_block(int block) {
     }
 }
 
-void MarkdownScanner.mark_end(GRV_scan.ScanLexer lexer) {
+const void MarkdownScanner.mark_end(GRV_scan.ScanLexer lexer) {
     if (!is_simulating) {
         lexer.mark_end();
     }
 }
 
-bool MarkdownScanner.is_all_matched() {
+const bool MarkdownScanner.is_all_matched() {
     return matched == open_blocks.size();
 }
 
@@ -212,7 +212,7 @@ bool MarkdownScanner.did_match(GRV_scan.ScanLexer lexer, int block) {
     return true;
 }
 
-int MarkdownScanner.parse_fenced_code_block(GRV_scan.ScanLexer lexer, List<bool> valid, int delimiter) {
+int MarkdownScanner.parse_fenced_code_block(GRV_scan.ScanLexer lexer, const List<bool> valid, int delimiter) {
     int start_token = FENCED_CODE_BLOCK_START_TILDE;
     int end_token = FENCED_CODE_BLOCK_END_TILDE;
     if (delimiter == 96) {
@@ -267,7 +267,7 @@ void MarkdownScanner.open_list_item(int after, int more) {
     push_block(LIST_ITEM + extra + more);
 }
 
-int MarkdownScanner.parse_star(GRV_scan.ScanLexer lexer, List<bool> valid) {
+int MarkdownScanner.parse_star(GRV_scan.ScanLexer lexer, const List<bool> valid) {
     advance(lexer);
     mark_end(lexer);
     int star_count = 1;
@@ -310,7 +310,7 @@ int MarkdownScanner.parse_star(GRV_scan.ScanLexer lexer, List<bool> valid) {
     return -1;
 }
 
-int MarkdownScanner.parse_thematic_break_underscore(GRV_scan.ScanLexer lexer, List<bool> valid) {
+int MarkdownScanner.parse_thematic_break_underscore(GRV_scan.ScanLexer lexer, const List<bool> valid) {
     advance(lexer);
     mark_end(lexer);
     int count = 1;
@@ -328,7 +328,7 @@ int MarkdownScanner.parse_thematic_break_underscore(GRV_scan.ScanLexer lexer, Li
     return -1;
 }
 
-int MarkdownScanner.parse_block_quote(GRV_scan.ScanLexer lexer, List<bool> valid) {
+int MarkdownScanner.parse_block_quote(GRV_scan.ScanLexer lexer, const List<bool> valid) {
     if (!valid[BLOCK_QUOTE_START]) {
         return -1;
     }
@@ -341,7 +341,7 @@ int MarkdownScanner.parse_block_quote(GRV_scan.ScanLexer lexer, List<bool> valid
     return BLOCK_QUOTE_START;
 }
 
-int MarkdownScanner.parse_atx_heading(GRV_scan.ScanLexer lexer, List<bool> valid) {
+int MarkdownScanner.parse_atx_heading(GRV_scan.ScanLexer lexer, const List<bool> valid) {
     if (valid[ATX_H1_MARKER] && indentation <= 3) {
         mark_end(lexer);
         int level = 0;
@@ -358,7 +358,7 @@ int MarkdownScanner.parse_atx_heading(GRV_scan.ScanLexer lexer, List<bool> valid
     return -1;
 }
 
-int MarkdownScanner.parse_setext_underline(GRV_scan.ScanLexer lexer, List<bool> valid) {
+int MarkdownScanner.parse_setext_underline(GRV_scan.ScanLexer lexer, const List<bool> valid) {
     if (valid[SETEXT_H1_UNDERLINE] && is_all_matched()) {
         mark_end(lexer);
         while (lexer.lookahead() == 61) {
@@ -400,7 +400,7 @@ bool MarkdownScanner.did_find_metadata_end(GRV_scan.ScanLexer lexer, int delimit
     }
 }
 
-int MarkdownScanner.parse_plus(GRV_scan.ScanLexer lexer, List<bool> valid) {
+int MarkdownScanner.parse_plus(GRV_scan.ScanLexer lexer, const List<bool> valid) {
     if (indentation > 3 || !(valid[LIST_MARKER_PLUS] || valid[LIST_MARKER_PLUS_DONT_INTERRUPT] || valid[PLUS_METADATA])) {
         return -1;
     }
@@ -432,7 +432,7 @@ int MarkdownScanner.parse_plus(GRV_scan.ScanLexer lexer, List<bool> valid) {
     return -1;
 }
 
-int MarkdownScanner.parse_ordered_list_marker(GRV_scan.ScanLexer lexer, List<bool> valid) {
+int MarkdownScanner.parse_ordered_list_marker(GRV_scan.ScanLexer lexer, const List<bool> valid) {
     if (indentation > 3 || !(valid[LIST_MARKER_PARENTHESIS] || valid[LIST_MARKER_DOT] || valid[LIST_MARKER_PARENTHESIS_DONT_INTERRUPT] || valid[LIST_MARKER_DOT_DONT_INTERRUPT])) {
         return -1;
     }
@@ -474,7 +474,7 @@ int MarkdownScanner.parse_ordered_list_marker(GRV_scan.ScanLexer lexer, List<boo
     return -1;
 }
 
-int MarkdownScanner.parse_minus(GRV_scan.ScanLexer lexer, List<bool> valid) {
+int MarkdownScanner.parse_minus(GRV_scan.ScanLexer lexer, const List<bool> valid) {
     if (indentation > 3 || !(valid[LIST_MARKER_MINUS] || valid[LIST_MARKER_MINUS_DONT_INTERRUPT] || valid[SETEXT_H2_UNDERLINE] || valid[THEMATIC_BREAK] || valid[MINUS_METADATA])) {
         return -1;
     }
@@ -532,7 +532,7 @@ int MarkdownScanner.parse_minus(GRV_scan.ScanLexer lexer, List<bool> valid) {
 }
 
 // after a `<!`: the start of a comment, a declaration or a CDATA section, or -1
-int MarkdownScanner.parse_html_declaration(GRV_scan.ScanLexer lexer, List<bool> valid) {
+int MarkdownScanner.parse_html_declaration(GRV_scan.ScanLexer lexer, const List<bool> valid) {
     if (lexer.lookahead() == 45) {
         advance(lexer);
         if (lexer.lookahead() == 45 && valid[HTML_BLOCK_2_START]) {
@@ -617,7 +617,7 @@ bool MarkdownScanner.can_scan_attribute_value(GRV_scan.ScanLexer lexer) {
     return lexer.position > from;
 }
 
-int MarkdownScanner.parse_html_block(GRV_scan.ScanLexer lexer, List<bool> valid) {
+int MarkdownScanner.parse_html_block(GRV_scan.ScanLexer lexer, const List<bool> valid) {
     bool is_any_valid = false;
     for (int token in HTML_BLOCK_1_START .. HTML_BLOCK_7_START + 1) {
         is_any_valid = is_any_valid || valid[token];
@@ -632,7 +632,7 @@ int MarkdownScanner.parse_html_block(GRV_scan.ScanLexer lexer, List<bool> valid)
     return token;
 }
 
-int MarkdownScanner.html_block_token(GRV_scan.ScanLexer lexer, List<bool> valid) {
+int MarkdownScanner.html_block_token(GRV_scan.ScanLexer lexer, const List<bool> valid) {
     advance(lexer);
     if (lexer.lookahead() == 63 && valid[HTML_BLOCK_3_START]) {
         advance(lexer);
@@ -799,7 +799,7 @@ int MarkdownScanner.parse_pipe_table(GRV_scan.ScanLexer lexer) {
 }
 
 // what starts a block at this place, after its indentation was read; -2 if the line has nothing for the scanner
-int MarkdownScanner.parse_block_start(GRV_scan.ScanLexer lexer, List<bool> valid) {
+int MarkdownScanner.parse_block_start(GRV_scan.ScanLexer lexer, const List<bool> valid) {
     int code = lexer.lookahead();
     if (valid[INDENTED_CHUNK_START] && !valid[NO_INDENTED_CHUNK] && indentation >= 4 && !is_newline(code)) {
         push_block(INDENTED_CODE_BLOCK);
@@ -886,7 +886,7 @@ int MarkdownScanner.match_open_blocks(GRV_scan.ScanLexer lexer) {
     return -1;
 }
 
-int MarkdownScanner.parse_line_ending(GRV_scan.ScanLexer lexer, List<bool> valid) {
+int MarkdownScanner.parse_line_ending(GRV_scan.ScanLexer lexer, const List<bool> valid) {
     advance_line_break(lexer);
     indentation = 0;
     column = 0;
@@ -936,12 +936,12 @@ int MarkdownScanner.parse_line_ending(GRV_scan.ScanLexer lexer, List<bool> valid
     return -1;
 }
 
-pub int MarkdownScanner.scan(GRV_scan.ScanLexer lexer, List<bool> valid) {
+pub int MarkdownScanner.scan(GRV_scan.ScanLexer lexer, const List<bool> valid) {
     is_simulating = false;
     return scan_token(lexer, valid);
 }
 
-int MarkdownScanner.scan_token(GRV_scan.ScanLexer lexer, List<bool> valid) {
+int MarkdownScanner.scan_token(GRV_scan.ScanLexer lexer, const List<bool> valid) {
     if (valid[TRIGGER_ERROR]) {
         // a grammar rule found this reading invalid and asks for a token nothing accepts
         return ERROR;
@@ -981,7 +981,7 @@ int MarkdownScanner.scan_token(GRV_scan.ScanLexer lexer, List<bool> valid) {
     return -1;
 }
 
-pub bytes MarkdownScanner.save() {
+pub const bytes MarkdownScanner.save() {
     bytes out = [state, matched & 255, indentation, column, fence_length];
     for (int block in open_blocks) {
         if (out.size() >= 1024) {
@@ -992,7 +992,7 @@ pub bytes MarkdownScanner.save() {
     return out;
 }
 
-pub void MarkdownScanner.restore(bytes saved) {
+pub void MarkdownScanner.restore(const bytes saved) {
     open_blocks = [];
     state = 0;
     matched = 0;

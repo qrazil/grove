@@ -72,19 +72,19 @@ pub type Lang {
     int aux_count = 0;
 }
 
-pub bool Lang.is_terminal(int symbol) {
+pub const bool Lang.is_terminal(int symbol) {
     return symbol < term_count;
 }
 
-pub bool Lang.is_visible(int symbol) {
+pub const bool Lang.is_visible(int symbol) {
     return symbol_flags[symbol] % 2 == 1;
 }
 
-pub bool Lang.is_named(int symbol) {
+pub const bool Lang.is_named(int symbol) {
     return (symbol_flags[symbol] / 2) % 2 == 1;
 }
 
-pub bool Lang.has_flag(int symbol, int flag) {
+pub const bool Lang.has_flag(int symbol, int flag) {
     return (symbol_flags[symbol] / flag) % 2 == 1;
 }
 
@@ -128,12 +128,12 @@ str Lang.key(int node) {
     return out;
 }
 
-bool Lang.is_token_kind(int type_kind) {
+const bool Lang.is_token_kind(int type_kind) {
     return type_kind == GRV_grammar.STRING || type_kind == GRV_grammar.PATTERN || type_kind == GRV_grammar.TOKEN || type_kind == GRV_grammar.IMMEDIATE_TOKEN;
 }
 
 // the token node a rule body is, once PREC wrappers are stripped; -1 if it is not a bare token
-int Lang.token_core(int body) {
+const int Lang.token_core(int body) {
     int current = body;
     while (grammar.kind[current] >= GRV_grammar.PREC) {
         current = grammar.first[current];
@@ -215,7 +215,7 @@ void Lang.note_anonymous(int node) {
 }
 
 // the STRING node inside a TOKEN or IMMEDIATE_TOKEN (through PREC wrappers) whose content is just that string, or -1
-int Lang.wrapped_string(int core) {
+const int Lang.wrapped_string(int core) {
     if (grammar.kind[core] != GRV_grammar.TOKEN && grammar.kind[core] != GRV_grammar.IMMEDIATE_TOKEN) {
         return -1;
     }
@@ -231,7 +231,7 @@ int Lang.wrapped_string(int core) {
 
 /* Is `rule` just a string and yet a node around it: a hidden rule, or a string with a precedence around it
  * (Go's `fallthrough_statement: prec.left('fallthrough')`), which tree-sitter does not take for a token. */
-bool Lang.is_string_node(int rule) {
+const bool Lang.is_string_node(int rule) {
     int core = token_core(grammar.rule_body[rule]);
     if (core >= 0 && grammar.kind[grammar.rule_body[rule]] >= GRV_grammar.PREC && grammar.kind[core] == GRV_grammar.STRING) {
         return true;
@@ -296,7 +296,7 @@ void Lang.collect(int node) {
 
 /* An alternative is [dynamic precedence, then STRIDE ints per step]:
  * symbol, field, alias, precedence, associativity. */
-List<List<int>> Lang.single(int symbol, int field, int alias, int prec, int assoc) {
+const List<List<int>> Lang.single(int symbol, int field, int alias, int prec, int assoc) {
     return [[0, symbol, field, alias, prec, assoc]];
 }
 
@@ -457,12 +457,12 @@ void Lang.add_repeat(int aux, int content, int depth) {
 
 /* A hidden rule that is nothing but a REPEAT1 is its own auxiliary rule and is never inlined, as in tree-sitter's
  * expand_repeats: its symbol comes before those of the rules after it, which decides between two readings. */
-bool Lang.is_own_repeat(int rule) {
+const bool Lang.is_own_repeat(int rule) {
     return grammar.kind[grammar.rule_body[rule]] == GRV_grammar.REPEAT1 && grammar.rule_name[rule].starts_with("_") && !grammar.supertypes.contains(rule);
 }
 
 // is production `prod` the alternative `alt` of `lhs`
-bool Lang.is_production(int prod, int lhs, List<int> alt) {
+const bool Lang.is_production(int prod, int lhs, const List<int> alt) {
     if (prod_lhs[prod] != lhs || prod_dyn[prod] != alt[0] || prod_length[prod] * STRIDE + 1 != alt.size()) {
         return false;
     }

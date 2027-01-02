@@ -64,7 +64,7 @@ Ticks settle(GRV_med.Backend backend) {
     return ticks;
 }
 
-str told(Ticks ticks) {
+str told(const Ticks ticks) {
     return str(ticks.count) + " ticks, " + str(ticks.total) + " us, slowest " + str(ticks.slowest) + " us";
 }
 
@@ -77,7 +77,7 @@ List<str> shown(GRV_med.Backend backend, int document, int first) {
 }
 
 // the first span of `left` that `right` does not have at the same place in the list
-str first_difference(List<str> left, List<str> right) {
+str first_difference(const List<str> left, const List<str> right) {
     for (int index in 0 .. left.size()) {
         if (index >= right.size()) {
             return "only after the edit: " + left[index];

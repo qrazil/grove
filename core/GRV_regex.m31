@@ -38,7 +38,7 @@ pub type Classes {
 }
 
 /// Add the class made of the pairs (lows[i], highs[i]); returns its id.
-pub int Classes.add(List<int> lows, List<int> highs, bool is_negated) {
+pub int Classes.add(const List<int> lows, const List<int> highs, bool is_negated) {
     List<int> packed = [];
     for (int i in 0 .. lows.size()) {
         packed.push(lows[i] * 2097152 + highs[i]);
@@ -88,7 +88,7 @@ pub int Classes.add(List<int> lows, List<int> highs, bool is_negated) {
     return id;
 }
 
-pub bool Classes.is_member(int id, int code_point) {
+pub const bool Classes.is_member(int id, int code_point) {
     int from = start[id];
     int low_value = 0;
     int high_value = count[id] - 1;
@@ -121,7 +121,7 @@ pub int Nfa.state(int state_kind, int argument, int first_out, int second_out) {
     return kind.size() - 1;
 }
 
-int Nfa.compile_ast(Ast tree, int node, int next) {
+int Nfa.compile_ast(const Ast tree, int node, int next) {
     int type_kind = tree.kind[node];
     if (type_kind == A_CLASS) {
         return state(N_CLASS, tree.arg[node], next, -1);
@@ -339,7 +339,7 @@ type Regex {
     int position = 0;
 }
 
-int Regex.peek() {
+const int Regex.peek() {
     if (position < text.size()) {
         return text[position];
     }
@@ -395,12 +395,12 @@ int Regex.escape_value(int letter) {
     return letter;
 }
 
-bool Regex.is_shorthand(int letter) {
+const bool Regex.is_shorthand(int letter) {
     return letter == 100 || letter == 119 || letter == 115;
 }
 
 // the ranges of \d \w \s, or the property after \p
-void Regex.shorthand(int letter, List<int> lows, List<int> highs) {
+const void Regex.shorthand(int letter, List<int> lows, List<int> highs) {
     if (letter == 100) {
         add_digits(lows, highs);
     } else if (letter == 119) {

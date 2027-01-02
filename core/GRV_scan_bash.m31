@@ -67,7 +67,7 @@ pub type BashScanner {
     List<Heredoc> heredocs = [];
 }
 
-pub bytes BashScanner.save() {
+pub const bytes BashScanner.save() {
     bytes out = [glob_paren_depth, heredocs.size() % 256];
     for (Heredoc heredoc in heredocs) {
         out.push(flag_byte(heredoc.is_raw));
@@ -85,7 +85,7 @@ pub bytes BashScanner.save() {
     return out;
 }
 
-pub void BashScanner.restore(bytes state) {
+pub void BashScanner.restore(const bytes state) {
     glob_paren_depth = 0;
     heredocs = [];
     if (state.size() == 0) {
@@ -108,7 +108,7 @@ pub void BashScanner.restore(bytes state) {
     }
 }
 
-pub int BashScanner.scan(GRV_scan.ScanLexer lexer, List<bool> valid) {
+pub int BashScanner.scan(GRV_scan.ScanLexer lexer, const List<bool> valid) {
     // where everything is valid the insides of things are not looked for: a regex would run on for pages
     bool is_error_recovery = valid[ERROR_RECOVERY];
     if (valid[CONCAT] && !is_error_recovery) {
@@ -173,7 +173,7 @@ pub int BashScanner.scan(GRV_scan.ScanLexer lexer, List<bool> valid) {
 }
 
 // the last four parts of the original `scan`, from one of them on
-int BashScanner.run_tail(GRV_scan.ScanLexer lexer, List<bool> valid, int first_part) {
+int BashScanner.run_tail(GRV_scan.ScanLexer lexer, const List<bool> valid, int first_part) {
     if (first_part <= PART_REGEX && (valid[REGEX] || valid[REGEX_NO_SLASH] || valid[REGEX_NO_SPACE])) {
         int matched = scan_regex(lexer, valid);
         if (matched != FALL_THROUGH) {
@@ -265,7 +265,7 @@ int BashScanner.scan_heredoc_content(GRV_scan.ScanLexer lexer, int middle_type, 
 }
 
 // a file descriptor, a heredoc arrow or a variable name, and what else can stand in their place
-int BashScanner.scan_name(GRV_scan.ScanLexer lexer, List<bool> valid) {
+int BashScanner.scan_name(GRV_scan.ScanLexer lexer, const List<bool> valid) {
     while (true) {
         int code = lexer.lookahead();
         if ((code == ' ' || code == '\t' || code == '\r' || (code == '\n' && !valid[NEWLINE])) && !valid[EXPANSION_WORD]) {
@@ -376,7 +376,7 @@ int BashScanner.scan_heredoc_arrow(GRV_scan.ScanLexer lexer) {
     return HEREDOC_ARROW;
 }
 
-int BashScanner.scan_test_operator(GRV_scan.ScanLexer lexer, List<bool> valid) {
+int BashScanner.scan_test_operator(GRV_scan.ScanLexer lexer, const List<bool> valid) {
     while (is_space(lexer.lookahead()) && lexer.lookahead() != '\n') {
         lexer.advance(true);
     }
@@ -584,7 +584,7 @@ int BashScanner.scan_extglob_rest(GRV_scan.ScanLexer lexer, bool was_non_alpha) 
 }
 
 // the invisible token between two parts of one word
-int scan_concat(GRV_scan.ScanLexer lexer, List<bool> valid) {
+int scan_concat(GRV_scan.ScanLexer lexer, const List<bool> valid) {
     int code = lexer.lookahead();
     bool is_word_end = code == 0 || is_space(code) || code == '>' || code == '<' || code == ')' || code == '(' || code == ';' || code == '&' || code == '|' || (code == '}' && valid[CLOSING_BRACE]) || (code == ']' && valid[CLOSING_BRACKET]);
     if (!is_word_end) {
@@ -680,7 +680,7 @@ bool did_scan_word(GRV_scan.ScanLexer lexer, List<int> word) {
 }
 
 // do the next characters spell the delimiter? (the rest of the line is not looked at, as in the original)
-bool is_heredoc_end(Heredoc heredoc, GRV_scan.ScanLexer lexer) {
+bool is_heredoc_end(const Heredoc heredoc, GRV_scan.ScanLexer lexer) {
     int matched = 0;
     int size = heredoc.delimiter.size();
     while (matched < size && lexer.lookahead() != '\n' && lexer.lookahead() == heredoc.delimiter[matched]) {
@@ -702,7 +702,7 @@ bool is_bare_dollar(GRV_scan.ScanLexer lexer) {
     return is_space(lexer.lookahead()) || lexer.is_at_end() || lexer.lookahead() == '"';
 }
 
-int scan_regex(GRV_scan.ScanLexer lexer, List<bool> valid) {
+int scan_regex(GRV_scan.ScanLexer lexer, const List<bool> valid) {
     bool is_plain = valid[REGEX];
     bool is_no_slash = valid[REGEX_NO_SLASH];
     bool is_no_space = valid[REGEX_NO_SPACE];
@@ -940,7 +940,7 @@ void skip_digits(GRV_scan.ScanLexer lexer) {
     }
 }
 
-bool is_at_line_start(GRV_scan.ScanLexer lexer) {
+bool is_at_line_start(const GRV_scan.ScanLexer lexer) {
     return lexer.position == 0 || lexer.text.byte_at(lexer.position - 1) == '\n';
 }
 

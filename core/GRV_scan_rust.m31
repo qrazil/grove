@@ -27,7 +27,7 @@ pub type RustScanner {
     int hash_count = 0;
 }
 
-pub int RustScanner.scan(GRV_scan.ScanLexer lexer, List<bool> valid) {
+pub int RustScanner.scan(GRV_scan.ScanLexer lexer, const List<bool> valid) {
     if (valid[ERROR_SENTINEL]) {
         return -1;
     }
@@ -89,7 +89,7 @@ int RustScanner.scan_raw_string_start(GRV_scan.ScanLexer lexer) {
     return RAW_STRING_START;
 }
 
-int RustScanner.scan_raw_string_content(GRV_scan.ScanLexer lexer) {
+const int RustScanner.scan_raw_string_content(GRV_scan.ScanLexer lexer) {
     while (!lexer.is_at_end()) {
         if (lexer.lookahead() == 34) {
             lexer.mark_end();
@@ -109,12 +109,12 @@ int RustScanner.scan_raw_string_content(GRV_scan.ScanLexer lexer) {
     return -1;
 }
 
-pub bytes RustScanner.save() {
+pub const bytes RustScanner.save() {
     bytes out = [hash_count];
     return out;
 }
 
-pub void RustScanner.restore(bytes state) {
+pub void RustScanner.restore(const bytes state) {
     hash_count = 0;
     if (state.size() == 1) {
         hash_count = state[0];
@@ -188,7 +188,7 @@ int scan_float(GRV_scan.ScanLexer lexer) {
 }
 
 // after `/*`: a doc marker (`!` or a single `*`), or the content up to the `*/` of the same depth
-int scan_block_comment(GRV_scan.ScanLexer lexer, List<bool> valid) {
+int scan_block_comment(GRV_scan.ScanLexer lexer, const List<bool> valid) {
     int code = lexer.lookahead();
     if (valid[INNER_DOC_MARKER] && code == 33) {
         lexer.advance(false);

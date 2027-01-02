@@ -82,7 +82,7 @@ pub str path_for(str directory, str hash) {
     return fs.join(directory, "grove-" + GROVE_VERSION + "-" + hash + ".tbl");
 }
 
-int checksum_of(GRV_lr.Table table) {
+int checksum_of(const GRV_lr.Table table) {
     int sum = 0;
     for (int value in table.state_off) {
         sum = (sum * 31 + value) % MODULUS;
@@ -102,7 +102,7 @@ int checksum_of(GRV_lr.Table table) {
     return sum;
 }
 
-str line_of(str name, List<int> values) {
+str line_of(str name, const List<int> values) {
     List<str> parts = [name, str(values.size())];
     for (int value in values) {
         parts.push(str(value));
@@ -111,7 +111,7 @@ str line_of(str name, List<int> values) {
 }
 
 /// The text of a table's cache file.
-pub str encode(GRV_lr.Table table, str hash) {
+pub str encode(const GRV_lr.Table table, str hash) {
     GRV_lang.Lang lang = table.lang;
     int lalr = 0;
     if (table.is_lalr) {
@@ -262,7 +262,7 @@ pub Option<GRV_lr.Table> decode(str text, GRV_lang.Lang lang, str hash) {
 }
 
 /// Write the table of grammar `hash` into `directory`, atomically. False if the directory is unusable.
-pub bool did_store(GRV_lr.Table table, str directory, str hash) {
+pub bool did_store(const GRV_lr.Table table, str directory, str hash) {
     if (directory == "" || table.is_failed) {
         return false;
     }

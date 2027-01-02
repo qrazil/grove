@@ -18,7 +18,7 @@ pub type CppScanner {
     List<int> delimiter = [];
 }
 
-pub int CppScanner.scan(GRV_scan.ScanLexer lexer, List<bool> valid) {
+pub int CppScanner.scan(GRV_scan.ScanLexer lexer, const List<bool> valid) {
     if (valid[RAW_STRING_DELIMITER] && valid[RAW_STRING_CONTENT]) {
         // error recovery
         return -1;
@@ -60,7 +60,7 @@ bool CppScanner.has_delimiter(GRV_scan.ScanLexer lexer) {
 }
 
 // everything up to the `)` that the delimiter and a quote follow, or up to the end of the text
-void CppScanner.read_content(GRV_scan.ScanLexer lexer) {
+const void CppScanner.read_content(GRV_scan.ScanLexer lexer) {
     // characters of the delimiter matched since the last `)`, -1 when there is none
     int matched = -1;
     while (!lexer.is_at_end()) {
@@ -86,7 +86,7 @@ void CppScanner.read_content(GRV_scan.ScanLexer lexer) {
     lexer.mark_end();
 }
 
-pub bytes CppScanner.save() {
+pub const bytes CppScanner.save() {
     bytes out = [];
     for (int code in delimiter) {
         out.push(code % 256);
@@ -97,7 +97,7 @@ pub bytes CppScanner.save() {
     return out;
 }
 
-pub void CppScanner.restore(bytes state) {
+pub void CppScanner.restore(const bytes state) {
     delimiter = [];
     for (int index in 0 .. state.size() / 4) {
         delimiter.push(state[index * 4] + state[index * 4 + 1] * 256 + state[index * 4 + 2] * 65536);

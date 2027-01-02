@@ -59,12 +59,12 @@ pub type Table {
     pub str error_text = "";
 }
 
-pub int Table.state_count() {
+pub const int Table.state_count() {
     return state_off.size() - 1;
 }
 
 /// The range [from, to) of `entries` holding the actions of `state` on `symbol`.
-pub int Table.find(int state, int symbol) {
+pub const int Table.find(int state, int symbol) {
     int low_index = state_off[state];
     int high_index = state_off[state + 1];
     int want = symbol * ACTION_SPAN;
@@ -103,7 +103,7 @@ bool did_set_bit(List<int> destination, int cursor, int bit) {
     return true;
 }
 
-bool has_bit(List<int> source, int cursor, int bit) {
+bool has_bit(const List<int> source, int cursor, int bit) {
     return source[cursor + bit / WORD_BITS] & (1 << (bit % WORD_BITS)) != 0;
 }
 
@@ -181,7 +181,7 @@ void Gen.find_twins() {
     }
 }
 
-int Gen.nonterminal_index(int symbol) {
+const int Gen.nonterminal_index(int symbol) {
     return symbol - term_count;
 }
 
@@ -340,7 +340,7 @@ List<int> Gen.closure_look(List<int> items, List<int> lookaheads) {
 }
 
 /* The lookaheads of a state as the identity of a state sees them: only the terminals in danger. */
-str Gen.masked(str core_key, List<int> lookaheads) {
+const str Gen.masked(str core_key, const List<int> lookaheads) {
     int slot = mask_of.get(core_key).or(-1);
     if (slot < 0) {
         return "";
@@ -429,7 +429,7 @@ void Gen.spread_danger() {
 }
 
 // bring the danger of the states after `state` into its kernel items; true if they got any
-bool Gen.did_spread_danger(int state, List<bool> can_tail_vanish) {
+bool Gen.did_spread_danger(int state, const List<bool> can_tail_vanish) {
     List<int> items = kernel[state];
     Map<int, int> targets = {};
     for (int edge in 0 .. edge_symbol[state].size()) {
@@ -626,7 +626,7 @@ void Gen.build_lr1() {
     }
 }
 
-bool Gen.is_name(int value) {
+const bool Gen.is_name(int value) {
     return value <= -1000000000;
 }
 
@@ -634,7 +634,7 @@ bool Gen.is_name(int value) {
  * Each side is a precedence and the rules (symbols) it comes from. Two numbers compare as numbers (none is 0).
  * Otherwise the first list of `precedences` with an entry for each side decides, an entry being a named
  * precedence or a rule; a name and a number that no list relates are equal. */
-int Gen.compare_precedence(int left, List<int> left_rules, int right, List<int> right_rules) {
+const int Gen.compare_precedence(int left, const List<int> left_rules, int right, const List<int> right_rules) {
     if (!is_name(left) && !is_name(right) && (left != 0 || right != 0)) {
         return left - right;
     }
@@ -660,7 +660,7 @@ int Gen.compare_precedence(int left, List<int> left_rules, int right, List<int> 
 }
 
 /* The precedence of an item is that of the step before its dot; an item with the dot at the start has none. */
-int Gen.item_precedence(int prod, int dot) {
+const int Gen.item_precedence(int prod, int dot) {
     if (dot == 0) {
         return 0;
     }
@@ -904,7 +904,7 @@ void Gen.add_reduce(Map<int, List<int>> reduces, List<int> terms, Map<int, int> 
 }
 
 // the bits of `terms` and of the extras, which are valid everywhere (white space is no token)
-List<int> term_bits(GRV_lang.Lang lang, List<int> terms) {
+List<int> term_bits(const GRV_lang.Lang lang, const List<int> terms) {
     List<int> bits = [];
     for (int index in 0 .. (lang.term_count + WORD_BITS - 1) / WORD_BITS) {
         bits.push(0);
@@ -928,7 +928,7 @@ int smaller(int left, int right) {
 }
 
 // the place of `item` in the sorted kernel `items`, or -1
-int item_at(List<int> items, int item) {
+int item_at(const List<int> items, int item) {
     int low = 0;
     int high = items.size();
     while (low < high) {
@@ -945,7 +945,7 @@ int item_at(List<int> items, int item) {
     return -1;
 }
 
-str item_key(List<int> items) {
+str item_key(const List<int> items) {
     str out = "";
     for (int item in items) {
         out = out + str(item) + ",";
@@ -981,7 +981,7 @@ Gen new_gen(GRV_lang.Lang lang, Table table, GRV_tokens.Conflicts conflicts) {
 
 /* A fork as text, comparable with the one read from tree-sitter's parser.c: the sorted
  * actions, `S` for a shift, `R:rule:length` for a reduction (repeat rules are `AUX`). */
-str fork_signature(GRV_lang.Lang lang, List<int> chosen) {
+str fork_signature(const GRV_lang.Lang lang, const List<int> chosen) {
     List<str> parts = [];
     for (int action in chosen) {
         if (action % 4 == SHIFT) {
@@ -1042,7 +1042,7 @@ List<int> Merger.row_of(int state) {
     return table.entries.slice(table.state_off[state], table.state_off[state + 1]);
 }
 
-List<int> Merger.valid_bits(List<int> row) {
+const List<int> Merger.valid_bits(const List<int> row) {
     List<int> terms = [];
     for (int entry in row) {
         if (entry / ACTION_SPAN < table.lang.term_count) {
@@ -1053,7 +1053,7 @@ List<int> Merger.valid_bits(List<int> row) {
 }
 
 // an entry with the state it leads to replaced by its class
-int Merger.mapped(int entry) {
+const int Merger.mapped(int entry) {
     int action = entry % ACTION_SPAN;
     if (action % 4 == SHIFT || action % 4 == GOTO) {
         return entry - action + class_of[action / 4] * 4 + action % 4;
@@ -1062,12 +1062,12 @@ int Merger.mapped(int entry) {
 }
 
 // may `symbol`, which a row does not have, become valid where the terminals `valid` are
-bool Merger.is_harmless(int symbol, List<int> valid) {
+const bool Merger.is_harmless(int symbol, const List<int> valid) {
     return symbol >= table.lang.term_count || !conflicts.is_disturbing(symbol, valid);
 }
 
 // the mapped entries of `row` for the symbol of its entry `from`
-List<int> Merger.actions_at(List<int> row, int from) {
+const List<int> Merger.actions_at(const List<int> row, int from) {
     int symbol = row[from] / ACTION_SPAN;
     List<int> actions = [];
     int cursor = from;
@@ -1083,7 +1083,7 @@ List<int> Merger.actions_at(List<int> row, int from) {
 
 /* The union of two rows, or nothing if their states cannot be one: on every symbol both have, they must have the
  * same actions, and a symbol only one has must not change what is read for the other. */
-Option<List<int>> Merger.joined(List<int> left, List<int> left_valid, List<int> right, List<int> right_valid) {
+const Option<List<int>> Merger.joined(const List<int> left, const List<int> left_valid, const List<int> right, const List<int> right_valid) {
     Option<List<int>> none = Option<List<int>>.None;
     List<int> out = [];
     int left_at = 0;
@@ -1188,7 +1188,7 @@ void Merger.split(int class_id) {
  * each agree, which also joins states that differ only in leading to one another. Only valid input sees the
  * table, and on valid input the state does what each of the old ones did; on invalid input an error may be found a
  * token later. This is how the table gets from canonical LR(1) back to about the size of LALR. */
-void merge_compatible(Table table, List<str> cores, GRV_tokens.Conflicts conflicts) {
+void merge_compatible(Table table, const List<str> cores, GRV_tokens.Conflicts conflicts) {
     int count = table.state_count();
     Merger merger = Merger(table, conflicts);
     Map<str, int> class_ids = {};

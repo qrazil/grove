@@ -7,7 +7,7 @@ import tests.GRV_check;
 GRV_check.Check check = GRV_check.Check();
 
 // scan `text` with the external tokens `wanted` valid: [token index, token end]
-List<int> run(GRV_scan.Scanner scanner, str text, List<int> wanted) {
+List<int> run(GRV_scan.Scanner scanner, str text, const List<int> wanted) {
     List<bool> valid = [];
     for (int index in 0 .. 12) {
         valid.push(wanted.contains(index));

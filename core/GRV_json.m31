@@ -36,7 +36,7 @@ pub int Doc.add(int kind_of, int key_index, int payload) {
 }
 
 /// The member of object `node` called `name`, or -1.
-pub int Doc.member(int node, str name) {
+pub const int Doc.member(int node, str name) {
     int child = first[node];
     while (child >= 0) {
         if (key[child] >= 0 && strings[key[child]] == name) {
@@ -48,7 +48,7 @@ pub int Doc.member(int node, str name) {
 }
 
 /// The text of string node `node`.
-pub str Doc.text(int node) {
+pub const str Doc.text(int node) {
     return strings[value[node]];
 }
 
@@ -186,7 +186,7 @@ int Reader.document() {
     }
 }
 
-int Reader.closer_of(int node) {
+const int Reader.closer_of(int node) {
     if (doc.kind[node] == OBJECT) {
         return 125;
     }

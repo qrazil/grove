@@ -16,7 +16,7 @@ import io;
 import os;
 
 // row of the byte offset `position`, given the start offsets of the lines
-int row_of(List<int> starts, int position) {
+int row_of(const List<int> starts, int position) {
     int low = 0;
     int high = starts.size() - 1;
     while (low < high) {
@@ -31,7 +31,7 @@ int row_of(List<int> starts, int position) {
 }
 
 // byte offset of (row, column), clamped
-int offset_of(List<int> starts, int row, int column, int size) {
+int offset_of(const List<int> starts, int row, int column, int size) {
     int clamped = row;
     if (clamped < 0) {
         clamped = 0;

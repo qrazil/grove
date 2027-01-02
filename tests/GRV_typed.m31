@@ -18,7 +18,7 @@ pub type Typed {
 }
 
 /// "" if every tree was right, else the count and the first examples: for a check that wants "".
-pub str Typed.told() {
+pub const str Typed.told() {
     if (wrong == 0) {
         return "";
     }

@@ -78,16 +78,16 @@ pub int Tree.scan_id(bytes state) {
     }
 }
 
-pub bool Tree.has_flag(int node, int flag) {
+pub const bool Tree.has_flag(int node, int flag) {
     return (flags[node] / flag) % 2 == 1;
 }
 
 /// Does the tree contain an ERROR node.
-pub bool Tree.has_errors() {
+pub const bool Tree.has_errors() {
     return root >= 0 && (has_flag(root, FLAG_ERROR) || has_flag(root, FLAG_HAS_ERROR));
 }
 
-pub int Tree.total(int node) {
+pub const int Tree.total(int node) {
     return padding[node] + size[node];
 }
 
@@ -130,7 +130,7 @@ pub int Tree.add_node(int symbol, int prod, List<int> children, int node_flags, 
  * deep, and an edit would copy all of it. So the element goes into the right subtree while
  * that is shallower than the left one (the way a binary counter carries), and the tree
  * stays about log n deep with a path copy of that size per append. */
-int Tree.append(int symbol, int prod, int left, List<int> middle, int right, int node_flags, int reduce_lookahead) {
+int Tree.append(int symbol, int prod, int left, const List<int> middle, int right, int node_flags, int reduce_lookahead) {
     // the nodes from `left` down that keep all but their last child (a loop: edits leave a list deeper than log n)
     List<int> above = [];
     int under = left;
@@ -154,7 +154,7 @@ int Tree.append(int symbol, int prod, int left, List<int> middle, int right, int
 }
 
 // is `node` a list of `symbol` whose right part is shallower than the left one
-bool Tree.is_uneven(int node, int symbol) {
+const bool Tree.is_uneven(int node, int symbol) {
     if (kid_count[node] < 2 || repeat_depth[node] == 0) {
         return false;
     }
@@ -164,7 +164,7 @@ bool Tree.is_uneven(int node, int symbol) {
 }
 
 // a node over `children`, with padding, size, lookahead, error mark and repeat depth derived
-int Tree.build(int symbol, int prod, List<int> children, int node_flags, int reduce_lookahead) {
+int Tree.build(int symbol, int prod, const List<int> children, int node_flags, int reduce_lookahead) {
     int depth = 0;
     if (children.size() >= 2 && lang.has_flag(symbol, GRV_lang.F_AUX)) {
         int left = children[0];
@@ -259,7 +259,7 @@ pub void Tree.grow(int node, int child) {
 
 /** A node exactly as given, without the balancing or the derivations of add_node:
  * what `edit` and `compact` use to copy. */
-pub int Tree.add_raw(int symbol, int prod, List<int> children, int node_padding, int node_size, int node_lookahead, int node_flags, int depth) {
+pub int Tree.add_raw(int symbol, int prod, const List<int> children, int node_padding, int node_size, int node_lookahead, int node_flags, int depth) {
     node_symbol.push(symbol);
     padding.push(node_padding);
     size.push(node_size);
@@ -290,14 +290,14 @@ pub List<int> Tree.children(int node) {
 }
 
 // the place before the padding of the first child of `node`, which starts at `node_start`
-int Tree.inner_start(int node, int node_start) {
+const int Tree.inner_start(int node, int node_start) {
     if (kid_count[node] == 0) {
         return node_start;
     }
     return node_start - padding[kids[kid_at[node]]];
 }
 
-void Tree.line(int from, int to_at, int depth, int field, str name, List<str> lines) {
+const void Tree.line(int from, int to_at, int depth, int field, str name, List<str> lines) {
     str text = "  ".repeat(depth);
     if (field >= 0) {
         text = text + lang.field_names[field] + ": ";
@@ -306,7 +306,7 @@ void Tree.line(int from, int to_at, int depth, int field, str name, List<str> li
 }
 
 /// The named nodes, one per line, indented, with field names and byte ranges: the format of tests/oracle/dump_sexp.lua.
-pub str Tree.sexp() {
+pub const str Tree.sexp() {
     List<str> lines = [];
     int root_start = padding[root];
     line(root_start, root_start + size[root], 0, -1, lang.symbol_name[node_symbol[root]], lines);
@@ -360,7 +360,7 @@ pub str Tree.sexp() {
  * flattened, their shape is the parser's business), as one line: symbol ids, byte
  * ranges and the extra mark. Two trees of the same text are the same exactly when
  * these are equal. */
-pub str Tree.full() {
+pub const str Tree.full() {
     List<str> parts = [head(root, padding[root])];
     List<Writing> path = [Writing(root, inner_start(root, padding[root]), 1, -1)];
     while (path.size() > 0) {
@@ -388,7 +388,7 @@ pub str Tree.full() {
 }
 
 // the beginning of what `full` writes of a node
-str Tree.head(int node, int node_start) {
+const str Tree.head(int node, int node_start) {
     str text = "(" + str(node_symbol[node]) + " " + str(node_start) + "-" + str(node_start + size[node]);
     if (has_flag(node, FLAG_EXTRA)) {
         return text + " extra";
@@ -397,7 +397,7 @@ str Tree.head(int node, int node_start) {
 }
 
 /// How many nodes the tree holds in its arena (all versions).
-pub int Tree.arena_size() {
+pub const int Tree.arena_size() {
     return node_symbol.size();
 }
 

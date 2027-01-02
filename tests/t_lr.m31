@@ -79,7 +79,7 @@ str sequence(str words) {
 }
 
 // each rule is its name and its alternatives
-Option<GRV_lang.Lang> lang_from(List<List<str>> rules) {
+Option<GRV_lang.Lang> lang_from(const List<List<str>> rules) {
     List<str> bodies = [];
     for (List<str> rule in rules) {
         List<str> choices = [];

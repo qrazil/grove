@@ -18,7 +18,7 @@ str read_or_empty(str path) {
     }
 }
 
-str show(List<GRV_med.Range> ranges) {
+str show(const List<GRV_med.Range> ranges) {
     List<str> parts = [];
     for (GRV_med.Range range in ranges) {
         parts.push(str(range.start_row) + ":" + str(range.start_col) + "-" + str(range.end_row) + ":" + str(range.end_col));
@@ -33,7 +33,7 @@ void settle(GRV_med.Backend backend, int document, int version) {
     }
 }
 
-str shown(List<GRV_med.Span> spans) {
+str shown(const List<GRV_med.Span> spans) {
     List<str> parts = [];
     for (GRV_med.Span span in spans) {
         parts.push(span.capture + " " + show([span.range]));

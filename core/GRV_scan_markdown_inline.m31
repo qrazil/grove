@@ -37,7 +37,7 @@ pub type MarkdownInlineScanner {
 }
 
 // a run of `delimiter` (`*`, `_` or `~`), one token per character
-int MarkdownInlineScanner.parse_run(GRV_scan.ScanLexer lexer, List<bool> valid, int delimiter, int open_token, int close_token) {
+int MarkdownInlineScanner.parse_run(GRV_scan.ScanLexer lexer, const List<bool> valid, int delimiter, int open_token, int close_token) {
     lexer.advance(false);
     if (delimiters_left > 0) {
         // the run was decided at its first character
@@ -76,7 +76,7 @@ int MarkdownInlineScanner.parse_run(GRV_scan.ScanLexer lexer, List<bool> valid, 
     return -1;
 }
 
-pub int MarkdownInlineScanner.scan(GRV_scan.ScanLexer lexer, List<bool> valid) {
+pub int MarkdownInlineScanner.scan(GRV_scan.ScanLexer lexer, const List<bool> valid) {
     if (valid[TRIGGER_ERROR]) {
         // a grammar rule found this reading invalid and asks for a token nothing accepts
         return ERROR;
@@ -112,12 +112,12 @@ pub int MarkdownInlineScanner.scan(GRV_scan.ScanLexer lexer, List<bool> valid) {
     return -1;
 }
 
-pub bytes MarkdownInlineScanner.save() {
+pub const bytes MarkdownInlineScanner.save() {
     bytes out = [flags, code_span_length, latex_span_length, delimiters_left];
     return out;
 }
 
-pub void MarkdownInlineScanner.restore(bytes state) {
+pub void MarkdownInlineScanner.restore(const bytes state) {
     flags = 0;
     code_span_length = 0;
     latex_span_length = 0;
@@ -137,7 +137,7 @@ pub bool is_punctuation(int code_point) {
 }
 
 // a run of `delimiter` that opens or closes a code or latex span; `length` is that of the open span
-int parse_leaf_delimiter(GRV_scan.ScanLexer lexer, List<bool> valid, int delimiter, int length, int open_token, int close_token) {
+int parse_leaf_delimiter(GRV_scan.ScanLexer lexer, const List<bool> valid, int delimiter, int length, int open_token, int close_token) {
     int level = 0;
     while (lexer.lookahead() == delimiter) {
         lexer.advance(false);

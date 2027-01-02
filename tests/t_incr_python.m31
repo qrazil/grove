@@ -44,7 +44,7 @@ Option<GRV_lexer.Lexer> lexer_of(str path) {
  * differ (recovery depends on what was reused); when it does not, and always after the undo, they must be
  * identical. Returns the number of comparisons that failed; `counts` = [tokens read incrementally, tokens
  * read from scratch, nodes reused, edits that broke the syntax, 0]. */
-int run(GRV_lexer.Lexer lexer, str source, int seed, int steps, int most_removed, List<str> snippets, List<int> counts) {
+int run(GRV_lexer.Lexer lexer, str source, int seed, int steps, int most_removed, const List<str> snippets, List<int> counts) {
     Random random = Random(seed);
     GRV_tree.Tree tree = GRV_glr.parse(lexer, source);
     int mismatches = 0;
@@ -102,7 +102,7 @@ str if_undo(int direction) {
     return "";
 }
 
-void exercise(GRV_check.Check check, str name, str grammar_path, str source, int seed, List<str> hostile, List<str> benign) {
+void exercise(GRV_check.Check check, str name, str grammar_path, str source, int seed, const List<str> hostile, const List<str> benign) {
     match (lexer_of(grammar_path)) {
         case None: {
             check.ok(name + ": load the grammar", false);

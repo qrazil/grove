@@ -76,7 +76,7 @@ pub List<int> Indenter.columns(int first, int last) {
     return out;
 }
 
-str Indenter.line(int row) {
+const str Indenter.line(int row) {
     int stop = text.size();
     if (row + 1 < starts.size()) {
         stop = starts[row + 1] - 1;
@@ -84,7 +84,7 @@ str Indenter.line(int row) {
     return text.substr(starts[row], stop);
 }
 
-int Indenter.row_of(int position) {
+const int Indenter.row_of(int position) {
     int low = 0;
     int high = starts.size() - 1;
     while (low < high) {
@@ -99,7 +99,7 @@ int Indenter.row_of(int position) {
 }
 
 // the bytes of leading blanks of `row`
-int Indenter.blanks(int row) {
+const int Indenter.blanks(int row) {
     str here = line(row);
     int count = 0;
     while (count < here.size() && (here.byte_at(count) == 32 || here.byte_at(count) == 9)) {
@@ -109,7 +109,7 @@ int Indenter.blanks(int row) {
 }
 
 // the column of byte `stop` of the text, which is in `row`
-int Indenter.column_of(int row, int stop) {
+const int Indenter.column_of(int row, int stop) {
     int column = 0;
     for (int index in starts[row] .. stop) {
         if (text.byte_at(index) == 9) {
@@ -122,7 +122,7 @@ int Indenter.column_of(int row, int stop) {
 }
 
 // how far the text of `row` moved
-int Indenter.shift(int row) {
+const int Indenter.shift(int row) {
     if (!given.contains(row)) {
         return 0;
     }
@@ -292,7 +292,7 @@ int Indenter.indent(int row) {
 }
 
 /// The first child of `node` that is the token `delimiter`, if any.
-Option<GRV_query.Link> Indenter.find_delimiter(GRV_query.Link node, str delimiter) {
+Option<GRV_query.Link> Indenter.find_delimiter(const GRV_query.Link node, str delimiter) {
     for (GRV_query.Link child in children(node)) {
         if (child.name == delimiter) {
             return Option<GRV_query.Link>.Some(child);
@@ -302,7 +302,7 @@ Option<GRV_query.Link> Indenter.find_delimiter(GRV_query.Link node, str delimite
 }
 
 /// Does nothing but blanks and more of the same delimiter follow it on its line.
-bool Indenter.is_last_in_line(GRV_query.Link delimiter) {
+const bool Indenter.is_last_in_line(const GRV_query.Link delimiter) {
     int row = row_of(delimiter.start);
     str rest = line(row).substr(delimiter.stop - starts[row], line(row).size());
     return rest.split(delimiter.name).join("").trim() == "";
@@ -310,7 +310,7 @@ bool Indenter.is_last_in_line(GRV_query.Link delimiter) {
 
 /* The indent of `row` inside or after `node`, which is captured as `indent.align` with the properties `props`:
  * under the first character after the opening delimiter, or one level more when that ends its line. */
-Alignment Indenter.align(GRV_query.Link node, Map<str, str> props, int row, int indent) {
+Alignment Indenter.align(GRV_query.Link node, const Map<str, str> props, int row, int indent) {
     GRV_query.Link open = node;
     bool is_open_last = false;
     if (props.contains("indent.open_delimiter")) {

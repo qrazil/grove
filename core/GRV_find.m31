@@ -23,7 +23,7 @@ pub type Finder {
     int epoch = 0;
 }
 
-List<int> Finder.closure(List<int> seeds) {
+List<int> Finder.closure(const List<int> seeds) {
     epoch = epoch + 1;
     List<int> waiting = [];
     List<int> out = [];

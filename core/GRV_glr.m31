@@ -189,7 +189,7 @@ pub type Parser {
 }
 
 // the goto state of `state` on non-terminal `symbol`, or -1
-int Parser.goto_state(int state, int symbol) {
+const int Parser.goto_state(int state, int symbol) {
     int found = table.find(state, symbol);
     if (found < table.state_off[state + 1] && table.entries[found] / GRV_lr.ACTION_SPAN == symbol) {
         return (table.entries[found] % GRV_lr.ACTION_SPAN) / 4;
@@ -198,7 +198,7 @@ int Parser.goto_state(int state, int symbol) {
 }
 
 // does `state` have any action on terminal `term`
-bool Parser.has_action(int state, int term) {
+const bool Parser.has_action(int state, int term) {
     int found = table.find(state, term);
     return found < table.state_off[state + 1] && table.entries[found] / GRV_lr.ACTION_SPAN == term;
 }
@@ -206,7 +206,7 @@ bool Parser.has_action(int state, int term) {
 /* Can a token on `term` read before a reduction be used in `state` after it. An extra has no action in the table, but may
  * stand in any state (as in tree-sitter's tables): to read again there could give another token, the `;` that JavaScript's
  * scanner puts before a comment where no operator can follow. */
-bool Parser.is_usable(int state, int term) {
+const bool Parser.is_usable(int state, int term) {
     return has_action(state, term) || (term > 0 && table.lang.has_flag(term, GRV_lang.F_EXTRA));
 }
 
@@ -230,7 +230,7 @@ int Parser.push(int state, int under, int node, int scan, int dyn) {
     return graph.state.size() - 1;
 }
 
-void Parser.take_link(Path path, int link) {
+const void Parser.take_link(Path path, int link) {
     path.nodes.push(graph.node[link]);
     path.entry = graph.parent[link];
     path.dyn = path.dyn + graph.node_dyn[link];
@@ -241,7 +241,7 @@ void Parser.take_link(Path path, int link) {
 
 /* The ways down from `head` over `count` nodes that are no extras, or to the bottom if `count` is -1. Those that end
  * on the same entry follow each other. (ts_stack_pop_count, in its order, which decides between equal trees) */
-List<Path> Parser.paths_down(int head, int count) {
+const List<Path> Parser.paths_down(int head, int count) {
     List<Path> open = [Path(head)];
     List<Path> ended = [];
     while (open.size() > 0) {
@@ -402,7 +402,7 @@ void Parser.settle_at(int head) {
 /* -1 if the tree `left` sorts before `right`, 1 if after, 0 if they are the same shape: compared
  * as tree-sitter's ts_subtree_compare does, by symbol id, then by number of children, then
  * child by child from the first (the symbol ids here follow the same order as its). */
-int Parser.compare_trees(int left, int right) {
+const int Parser.compare_trees(int left, int right) {
     if (left == right) {
         return 0;
     }
@@ -437,7 +437,7 @@ int Parser.compare_trees(int left, int right) {
 
 /* Which of two readings of the same text the parser keeps, as tree-sitter's ts_parser__select_tree decides: fewer errors,
  * then higher dynamic precedence, then the one that sorts first. The nodes are the children of the tree in question. */
-bool Parser.should_replace(List<int> current, int current_dyn, List<int> candidate, int candidate_dyn) {
+const bool Parser.should_replace(const List<int> current, int current_dyn, const List<int> candidate, int candidate_dyn) {
     bool is_current_bad = has_bad(current);
     bool is_candidate_bad = has_bad(candidate);
     if (is_current_bad != is_candidate_bad) {
@@ -461,7 +461,7 @@ bool Parser.should_replace(List<int> current, int current_dyn, List<int> candida
     return false;
 }
 
-bool Parser.has_bad(List<int> nodes) {
+const bool Parser.has_bad(const List<int> nodes) {
     for (int node in nodes) {
         if (is_bad(node)) {
             return true;
@@ -470,13 +470,13 @@ bool Parser.has_bad(List<int> nodes) {
     return false;
 }
 
-bool Parser.is_bad(int node) {
+const bool Parser.is_bad(int node) {
     return tree.has_flag(node, GRV_tree.FLAG_ERROR) || tree.has_flag(node, GRV_tree.FLAG_HAS_ERROR);
 }
 
 /* tree-sitter's ts_stack_can_merge: what is still to be parsed cannot tell two versions apart that are in the same state
  * at the same place, with the scanner in the same state. (All versions hold the same errors: recovery starts from one.) */
-bool Parser.can_merge(int first, int second) {
+const bool Parser.can_merge(int first, int second) {
     return graph.state[first] == graph.state[second] && graph.end_at[first] == graph.end_at[second] && graph.scan[first] == graph.scan[second];
 }
 
@@ -543,7 +543,7 @@ void Parser.add_link(int entry, int link, List<int> waiting) {
 }
 
 // the scanner's state after `node` if that is one of its tokens, else 0 (only the tokens hold it in tree-sitter)
-int Parser.token_scan(int node) {
+const int Parser.token_scan(int node) {
     if (tree.kid_count[node] == 0 && tree.has_flag(node, GRV_tree.FLAG_HAS_EXTERNAL)) {
         return tree.scan_out[node];
     }
@@ -552,7 +552,7 @@ int Parser.token_scan(int node) {
 
 /* What tree-sitter's stack__subtree_is_equivalent asks of two trees for the same text: when versions that went
  * separate ways meet again with such trees, the first version keeps its own, however the insides differ. */
-bool Parser.is_alike(int left, int right) {
+const bool Parser.is_alike(int left, int right) {
     if (left == right) {
         return true;
     }
@@ -594,7 +594,7 @@ void Parser.condense() {
     heads = kept;
 }
 
-int Parser.live_versions() {
+const int Parser.live_versions() {
     int count = 0;
     for (int head in heads) {
         if (head >= 0) {
@@ -712,7 +712,7 @@ int Parser.token_for(int head, int position, int carried) {
 
 /* A token on which `state` reduces, if that one reduction, to an extra (a whole comment was read), is all it does on
  * any token, but for the extras that may start anywhere: those shifts are the ones of state 0. Otherwise -1. */
-int Parser.end_of_extra(int state) {
+const int Parser.end_of_extra(int state) {
     int first = table.state_off[state];
     int limit = table.state_off[state + 1];
     if (first == limit) {
@@ -816,7 +816,7 @@ bool Parser.has_read(int index) {
 }
 
 // the version `index` with the top `head` reads `token` and goes to `state`
-void Parser.shift(int index, int head, int state, Token token, int flag) {
+void Parser.shift(int index, int head, int state, const Token token, int flag) {
     int leaf = tree.add_token(token.term, token.start - token.position, token.stop - token.start, token.examined - token.stop, flag + token.leaf_flags);
     tree.scan_in[leaf] = graph.scan[head];
     tree.scan_out[leaf] = token.scan_to;
@@ -872,7 +872,7 @@ void Parser.cursor_descend() {
 }
 
 // the index of the first child of `node` that is not empty; there is one when the node has children and is not empty itself
-int Parser.first_child(int node) {
+const int Parser.first_child(int node) {
     int index = 0;
     while (tree.total(tree.kids[tree.kid_at[node] + index]) == 0) {
         index = index + 1;
@@ -881,7 +881,7 @@ int Parser.first_child(int node) {
 }
 
 // the leftmost leaf of `node`, or -1 if there is none
-int Parser.first_leaf(int node) {
+const int Parser.first_leaf(int node) {
     int current = node;
     while (tree.kid_count[current] > 0) {
         current = tree.kids[tree.kid_at[current]];
@@ -893,7 +893,7 @@ int Parser.first_leaf(int node) {
 }
 
 // the kind of the only action of `state` on `term` (SHIFT or REDUCE), or -1 if there is none or several
-int Parser.single_action_kind(int state, int term) {
+const int Parser.single_action_kind(int state, int term) {
     int found = table.find(state, term);
     int limit = table.state_off[state + 1];
     if (found >= limit || table.entries[found] / GRV_lr.ACTION_SPAN != term) {
@@ -906,7 +906,7 @@ int Parser.single_action_kind(int state, int term) {
 }
 
 // the argument of that only action
-int Parser.single_action_argument(int state, int term) {
+const int Parser.single_action_argument(int state, int term) {
     return ((table.entries[table.find(state, term)] % GRV_lr.ACTION_SPAN) / 4);
 }
 
@@ -993,7 +993,7 @@ int Parser.reuse_candidate(int position, int state) {
 
 /* The state the parser was in after the last token of `node`, or -1 if that is not certain. Everything that ends with
  * that token was reduced on the token after it, which was read in this state. */
-int Parser.state_after(int node) {
+const int Parser.state_after(int node) {
     int current = node;
     while (tree.kid_count[current] > 0) {
         current = tree.kids[tree.kid_at[current] + tree.kid_count[current] - 1];
@@ -1064,7 +1064,7 @@ void Parser.try_reuse() {
 }
 
 // wrap `children` in an ERROR node (an extra) and push it on `under`, the scanner being in state `scan_index` after it
-int Parser.push_error(int under, List<int> children, int under_state, int scan_index) {
+int Parser.push_error(int under, const List<int> children, int under_state, int scan_index) {
     int node = tree.add_node(table.lang.error_symbol, -1, children, GRV_tree.FLAG_EXTRA + GRV_tree.FLAG_ERROR, 0);
     return push(under_state, under, node, scan_index, 0);
 }
@@ -1087,7 +1087,7 @@ void Parser.finish_as_error(int head, int position) {
     is_done = true;
 }
 
-bool Parser.is_error_top(int head) {
+const bool Parser.is_error_top(int head) {
     return graph.extra[head] == 1 && tree.node_symbol[graph.node[head]] == table.lang.error_symbol;
 }
 
@@ -1317,7 +1317,7 @@ void Parser.round() {
  * complete (its root is set), false if it should be called again. At least one round
  * runs each call. */
 /// how many entries the stack arena holds now
-pub int Parser.stack_size() {
+pub const int Parser.stack_size() {
     return graph.state.size();
 }
 

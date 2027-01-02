@@ -28,7 +28,7 @@ pub type XmlScanner {
     GRV_scan_tags.TagStack tags = GRV_scan_tags.TagStack();
 }
 
-pub int XmlScanner.scan(GRV_scan.ScanLexer lexer, List<bool> valid) {
+pub int XmlScanner.scan(GRV_scan.ScanLexer lexer, const List<bool> valid) {
     if (valid[PI_TARGET] && valid[PI_CONTENT] && valid[COMMENT] && valid[CHAR_DATA] && valid[CDATA]) {
         // error recovery
         return -1;
@@ -80,11 +80,11 @@ pub int XmlScanner.scan(GRV_scan.ScanLexer lexer, List<bool> valid) {
     return -1;
 }
 
-pub bytes XmlScanner.save() {
+pub const bytes XmlScanner.save() {
     return tags.save();
 }
 
-pub void XmlScanner.restore(bytes state) {
+pub void XmlScanner.restore(const bytes state) {
     tags.restore(state);
 }
 
@@ -122,7 +122,7 @@ str scan_name(GRV_scan.ScanLexer lexer) {
 }
 
 // the target of `<?target ...?>`: not `xml`, and not `xml-model` or `xml-stylesheet` where those are tokens
-int scan_pi_target(GRV_scan.ScanLexer lexer, List<bool> valid) {
+int scan_pi_target(GRV_scan.ScanLexer lexer, const List<bool> valid) {
     if (!is_name_start(lexer.lookahead())) {
         return -1;
     }
@@ -200,7 +200,7 @@ int scan_comment(GRV_scan.ScanLexer lexer) {
     return COMMENT;
 }
 
-bool is_in_char_data(GRV_scan.ScanLexer lexer) {
+bool is_in_char_data(const GRV_scan.ScanLexer lexer) {
     return !lexer.is_at_end() && lexer.lookahead() != 60 && lexer.lookahead() != 38;
 }
 

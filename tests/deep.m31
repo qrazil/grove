@@ -39,7 +39,7 @@ void settle(GRV_med.Backend backend, int version) {
     }
 }
 
-str shown(List<GRV_med.Span> spans) {
+str shown(const List<GRV_med.Span> spans) {
     List<str> parts = [];
     for (GRV_med.Span span in spans) {
         parts.push(span.capture + str(span.range.start_row) + ":" + str(span.range.start_col) + "-" + str(span.range.end_row) + ":" + str(span.range.end_col));

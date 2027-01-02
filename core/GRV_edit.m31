@@ -26,12 +26,12 @@ type Change {
     List<Step> path = [];
 }
 
-int Change.delta() {
+const int Change.delta() {
     return new_end - old_end;
 }
 
 // where an old offset that begins a node goes: an insertion at the offset pushes the node on
-int Change.map_start(int offset) {
+const int Change.map_start(int offset) {
     if (offset < start) {
         return offset;
     }
@@ -42,7 +42,7 @@ int Change.map_start(int offset) {
 }
 
 // where an old offset that ends a node goes: an insertion at the offset stays outside the node
-int Change.map_end(int offset) {
+const int Change.map_end(int offset) {
     if (offset <= start) {
         return offset;
     }
@@ -70,7 +70,7 @@ int Change.begin(int node, int old_position, int new_position) {
     return leaf;
 }
 
-int Change.changed_flags(int node) {
+const int Change.changed_flags(int node) {
     if (tree.has_flag(node, GRV_tree.FLAG_CHANGED)) {
         return tree.flags[node];
     }

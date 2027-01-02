@@ -9,7 +9,7 @@ import tests.GRV_check;
 GRV_check.Check check = GRV_check.Check();
 
 // scan from `from`: [token index, where the token ends]
-List<int> run(GRV_scan.Scanner scanner, str text, int from, List<int> wanted) {
+List<int> run(GRV_scan.Scanner scanner, str text, int from, const List<int> wanted) {
     GRV_scan.ScanLexer lexer = GRV_scan.ScanLexer(text);
     lexer.position = from;
     lexer.token_start = from;

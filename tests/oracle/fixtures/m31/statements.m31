@@ -10,7 +10,7 @@ void work(Chan<int> results, int count) {
     send(results, count);
 }
 
-int run(List<Step> steps) {
+int run(const List<Step> steps) {
     int total = 0;
     const int most = 100;
     for (Step step in steps) {
@@ -40,7 +40,7 @@ int run(List<Step> steps) {
     return total;
 }
 
-void show(List<int> seen) {
+void show(const List<int> seen) {
     const seen {
         print(str(seen[0]));
     }

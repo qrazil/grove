@@ -33,7 +33,7 @@ pub type Tokens {
 }
 
 /// The NFA states reachable from `seeds` by epsilon moves: those that consume, accept or restart, sorted.
-pub List<int> Tokens.closure(List<int> seeds) {
+pub List<int> Tokens.closure(const List<int> seeds) {
     epoch = epoch + 1;
     List<int> waiting = [];
     List<int> out = [];
@@ -61,7 +61,7 @@ pub List<int> Tokens.closure(List<int> seeds) {
 }
 
 // what kind of token wins at equal precedence, as in tree-sitter: strings, then those that take no padding
-int Tokens.implicit_precedence(int term) {
+const int Tokens.implicit_precedence(int term) {
     int value = 0;
     if (lang.has_flag(term, GRV_lang.F_STRING)) {
         value = 2;
@@ -73,7 +73,7 @@ int Tokens.implicit_precedence(int term) {
 }
 
 /// Is terminal `left` a better match than `right` when both accept the same text.
-pub bool Tokens.is_better(int left, int right) {
+pub const bool Tokens.is_better(int left, int right) {
     if (right < 0) {
         return true;
     }
@@ -130,7 +130,7 @@ void Conflicts.note(int added, int present) {
 }
 
 /// Does `added` conflict with one of the terminals in the bit set `valid`.
-pub bool Conflicts.is_disturbing(int added, List<int> valid) {
+pub const bool Conflicts.is_disturbing(int added, const List<int> valid) {
     for (int index in 0 .. width) {
         if (rows[added * width + index] & valid[index] != 0) {
             return true;
@@ -175,7 +175,7 @@ type Finder {
     List<int> skip_starts = [];
 }
 
-void Finder.include(List<int> into, int place, List<int> from, int source) {
+const void Finder.include(List<int> into, int place, const List<int> from, int source) {
     for (int index in 0 .. width) {
         into[place + index] = into[place + index] | from[source + index];
     }
@@ -192,7 +192,7 @@ void Finder.include_edge(List<int> into, int place, int symbol, List<int> edge) 
 }
 
 // the first (or last) terminals of every non-terminal, by the first (or last) step of its productions
-void Finder.find_edges(List<int> edge, bool is_last) {
+const void Finder.find_edges(List<int> edge, bool is_last) {
     GRV_lang.Lang lang = tokens.lang;
     for (int index in 0 .. (lang.symbol_name.size() - lang.term_count) * width) {
         edge.push(0);
@@ -256,7 +256,7 @@ void Finder.find_following() {
 }
 
 // one class with every character of `classes`
-int Finder.united(List<int> classes) {
+int Finder.united(const List<int> classes) {
     GRV_regex.Classes all = tokens.nfa.classes;
     List<int> lows = [];
     List<int> highs = [];
@@ -293,7 +293,7 @@ bool Finder.can_follow(int term, int low, int high) {
 }
 
 // does the class `id` have a character of `low` .. `high`
-bool Finder.is_touching(int id, int low, int high) {
+const bool Finder.is_touching(int id, int low, int high) {
     GRV_regex.Classes all = tokens.nfa.classes;
     int lower = 0;
     int upper = all.count[id];
@@ -308,7 +308,7 @@ bool Finder.is_touching(int id, int low, int high) {
     return lower < all.count[id] && all.low[all.start[id] + lower] <= high;
 }
 
-bool Finder.is_meeting(int left, int right) {
+const bool Finder.is_meeting(int left, int right) {
     GRV_regex.Classes all = tokens.nfa.classes;
     for (int range in all.start[left] .. all.start[left] + all.count[left]) {
         if (is_touching(right, all.low[range], all.high[range])) {
@@ -319,7 +319,7 @@ bool Finder.is_meeting(int left, int right) {
 }
 
 // the consuming and accepting NFA states behind `states`, the white space of `pair` followed by their starts
-List<int> Finder.expanded(List<int> states, List<int> pair) {
+List<int> Finder.expanded(List<int> states, const List<int> pair) {
     List<int> seeds = [];
     for (int state in states) {
         if (tokens.nfa.kind[state] != GRV_regex.N_RESTART) {
@@ -339,7 +339,7 @@ List<int> Finder.expanded(List<int> states, List<int> pair) {
 }
 
 // can the terminal `term` still match from `states`: with a state of its own, or behind white space
-bool Finder.is_alive(int term, List<int> states) {
+const bool Finder.is_alive(int term, const List<int> states) {
     for (int state in states) {
         if (tokens.owner[state] == term || (tokens.is_skip[state] == 1 && !tokens.lang.has_flag(term, GRV_lang.F_IMMEDIATE))) {
             return true;
@@ -449,7 +449,7 @@ Overlap Finder.compare(int left, int right) {
 }
 
 // a keyword starts with letters or `_` only
-bool Finder.is_wordlike(int term) {
+const bool Finder.is_wordlike(int term) {
     GRV_regex.Classes all = tokens.nfa.classes;
     int id = openings[term][0];
     for (int range in all.start[id] .. all.start[id] + all.count[id]) {

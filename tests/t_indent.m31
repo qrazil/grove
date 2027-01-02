@@ -35,7 +35,7 @@ GRV_indent.Indenter indenter(GRV_lexer.Lexer lexer, GRV_query.Query query, str t
     return GRV_indent.Indenter(GRV_glr.parse(lexer, text), query, text, starts, 4, tab);
 }
 
-str shown(List<int> columns) {
+str shown(const List<int> columns) {
     List<str> parts = [];
     for (int column in columns) {
         parts.push(str(column));

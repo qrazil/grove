@@ -38,7 +38,7 @@ bool LuaScanner.can_scan_block_start(GRV_scan.ScanLexer lexer) {
     return false;
 }
 
-bool LuaScanner.can_scan_block_end(GRV_scan.ScanLexer lexer) {
+const bool LuaScanner.can_scan_block_end(GRV_scan.ScanLexer lexer) {
     if (did_consume_char(lexer, 93)) {
         int level = consume_and_count(lexer, 61);
         if (level_count == level && did_consume_char(lexer, 93)) {
@@ -48,7 +48,7 @@ bool LuaScanner.can_scan_block_end(GRV_scan.ScanLexer lexer) {
     return false;
 }
 
-bool LuaScanner.can_scan_block_content(GRV_scan.ScanLexer lexer) {
+const bool LuaScanner.can_scan_block_content(GRV_scan.ScanLexer lexer) {
     while (lexer.lookahead() != 0) {
         if (lexer.lookahead() == 93) {
             lexer.mark_end();
@@ -87,7 +87,7 @@ bool LuaScanner.can_scan_comment_content(GRV_scan.ScanLexer lexer) {
     return false;
 }
 
-pub int LuaScanner.scan(GRV_scan.ScanLexer lexer, List<bool> valid) {
+pub int LuaScanner.scan(GRV_scan.ScanLexer lexer, const List<bool> valid) {
     // in error recovery everything is valid and nothing is known to be open: looking for its end would read the whole text
     bool is_open = !(valid[STRING_CONTENT] && valid[COMMENT_CONTENT]);
     if (is_open && valid[STRING_END] && can_scan_block_end(lexer)) {
@@ -116,12 +116,12 @@ pub int LuaScanner.scan(GRV_scan.ScanLexer lexer, List<bool> valid) {
     return -1;
 }
 
-pub bytes LuaScanner.save() {
+pub const bytes LuaScanner.save() {
     bytes out = [ending_char, level_count];
     return out;
 }
 
-pub void LuaScanner.restore(bytes state) {
+pub void LuaScanner.restore(const bytes state) {
     if (state.size() == 0) {
         reset();
         return;

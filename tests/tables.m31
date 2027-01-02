@@ -18,7 +18,7 @@ int millis(int from_ns) {
     return (timer.monotonic_ns() - from_ns) / 1000000;
 }
 
-str lalr_note(GRV_lr.Table table) {
+str lalr_note(const GRV_lr.Table table) {
     if (table.is_lalr) {
         return " (LALR: full LR(1) splitting exceeded its limit)";
     }

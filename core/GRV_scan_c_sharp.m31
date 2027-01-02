@@ -40,7 +40,7 @@ pub type CSharpScanner {
     List<Interpolation> nested = [];
 }
 
-pub int CSharpScanner.scan(GRV_scan.ScanLexer lexer, List<bool> valid) {
+pub int CSharpScanner.scan(GRV_scan.ScanLexer lexer, const List<bool> valid) {
     if (valid[OPT_SEMI]) {
         if (valid[REGULAR_START]) {
             // error recovery
@@ -132,7 +132,7 @@ pub int CSharpScanner.scan(GRV_scan.ScanLexer lexer, List<bool> valid) {
 }
 
 // up to the run of quotes that closes the raw string, or the end of the text
-void CSharpScanner.read_raw_content(GRV_scan.ScanLexer lexer) {
+const void CSharpScanner.read_raw_content(GRV_scan.ScanLexer lexer) {
     while (lexer.lookahead() != 0) {
         if (lexer.lookahead() == 34) {
             lexer.mark_end();
@@ -183,7 +183,7 @@ int CSharpScanner.interpolation_start(GRV_scan.ScanLexer lexer, int quotes) {
     return REGULAR_START;
 }
 
-pub bytes CSharpScanner.save() {
+pub const bytes CSharpScanner.save() {
     bytes out = [quote_count % 256, nested.size()];
     for (Interpolation one in nested) {
         out.push(one.dollar_count % 256);
@@ -194,7 +194,7 @@ pub bytes CSharpScanner.save() {
     return out;
 }
 
-pub void CSharpScanner.restore(bytes state) {
+pub void CSharpScanner.restore(const bytes state) {
     quote_count = 0;
     nested = [];
     if (state.size() < 2) {
@@ -208,7 +208,7 @@ pub void CSharpScanner.restore(bytes state) {
 }
 
 // the text of an interpolated string up to its next hole, escape or end; false if there is none
-bool has_content(GRV_scan.ScanLexer lexer, Interpolation current, int braces_read, bool was_advanced) {
+bool has_content(GRV_scan.ScanLexer lexer, const Interpolation current, int braces_read, bool was_advanced) {
     int braces = braces_read;
     bool did_advance = was_advanced;
     while (lexer.lookahead() != 0) {

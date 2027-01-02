@@ -17,7 +17,7 @@ pub type SqlScanner {
     str start_tag = "";
 }
 
-pub int SqlScanner.scan(GRV_scan.ScanLexer lexer, List<bool> valid) {
+pub int SqlScanner.scan(GRV_scan.ScanLexer lexer, const List<bool> valid) {
     if (valid[START_TAG] && start_tag == "") {
         skip_space(lexer);
         str tag = scan_tag(lexer);
@@ -56,11 +56,11 @@ pub int SqlScanner.scan(GRV_scan.ScanLexer lexer, List<bool> valid) {
     return -1;
 }
 
-pub bytes SqlScanner.save() {
+pub const bytes SqlScanner.save() {
     return start_tag.to_bytes();
 }
 
-pub void SqlScanner.restore(bytes state) {
+pub void SqlScanner.restore(const bytes state) {
     start_tag = state.utf8().or("");
 }
 

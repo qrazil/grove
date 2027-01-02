@@ -7,7 +7,7 @@ import tests.GRV_check;
 
 GRV_check.Check check = GRV_check.Check();
 
-List<bool> valid_of(List<int> wanted) {
+List<bool> valid_of(const List<int> wanted) {
     List<bool> flags = [];
     for (int index in 0 .. 12) {
         flags.push(wanted.contains(index));
@@ -16,7 +16,7 @@ List<bool> valid_of(List<int> wanted) {
 }
 
 // scan from `from`: [token index, token start, token end]
-List<int> run(GRV_scan.Scanner scanner, str text, int from, List<int> wanted) {
+List<int> run(GRV_scan.Scanner scanner, str text, int from, const List<int> wanted) {
     GRV_scan.ScanLexer lexer = GRV_scan.ScanLexer(text);
     lexer.position = from;
     lexer.token_start = from;

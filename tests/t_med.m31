@@ -22,7 +22,7 @@ str query_text = "(string) @string\n(number) @number\n[(true) (false)] @boolean\
 GRV_med.Backend backend = GRV_med.Backend();
 backend.add_language("json", read_or_empty("tests/data/json/grammar.json"), query_text);
 
-str show(List<GRV_med.Span> spans) {
+str show(const List<GRV_med.Span> spans) {
     List<str> parts = [];
     for (GRV_med.Span span in spans) {
         parts.push(span.capture + "@" + str(span.range.start_row) + ":" + str(span.range.start_col) + "-" + str(span.range.end_row) + ":" + str(span.range.end_col));
@@ -30,7 +30,7 @@ str show(List<GRV_med.Span> spans) {
     return parts.join(" ");
 }
 
-int count_of(List<GRV_med.Span> spans, str capture) {
+int count_of(const List<GRV_med.Span> spans, str capture) {
     int count = 0;
     for (GRV_med.Span span in spans) {
         if (span.capture == capture) {

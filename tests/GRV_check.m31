@@ -32,6 +32,6 @@ pub void Check.eq_str(str name, str got, str want) {
     }
 }
 
-pub void Check.finish() {
+pub const void Check.finish() {
     print(str(passed) + " passed, " + str(failed) + " failed");
 }

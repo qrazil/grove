@@ -40,7 +40,7 @@ pub type PythonScanner {
     bool is_inside_f_string = false;
 }
 
-pub int PythonScanner.scan(GRV_scan.ScanLexer lexer, List<bool> valid) {
+pub int PythonScanner.scan(GRV_scan.ScanLexer lexer, const List<bool> valid) {
     bool is_error_recovery = valid[STRING_CONTENT] && valid[INDENT];
     bool is_within_brackets = valid[CLOSE_BRACE] || valid[CLOSE_PAREN] || valid[CLOSE_BRACKET];
     bool did_advance_once = false;
@@ -272,7 +272,7 @@ pub int PythonScanner.scan(GRV_scan.ScanLexer lexer, List<bool> valid) {
 }
 
 /// The state as the original serializes it: f-string flag, delimiter count, delimiters, indents after the first.
-pub bytes PythonScanner.save() {
+pub const bytes PythonScanner.save() {
     bytes out = [];
     if (is_inside_f_string) {
         out.push(1);
@@ -297,7 +297,7 @@ pub bytes PythonScanner.save() {
     return out;
 }
 
-pub void PythonScanner.restore(bytes state) {
+pub void PythonScanner.restore(const bytes state) {
     delimiters = [];
     indents = [0];
     is_inside_f_string = false;

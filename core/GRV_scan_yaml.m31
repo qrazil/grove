@@ -148,7 +148,7 @@ pub type YamlScanner {
     int place = AT_NOWHERE;
 }
 
-pub bytes YamlScanner.save() {
+pub const bytes YamlScanner.save() {
     bytes out = [];
     put_number(out, column);
     int flags = 0;
@@ -170,7 +170,7 @@ pub bytes YamlScanner.save() {
     return out;
 }
 
-pub void YamlScanner.restore(bytes state) {
+pub void YamlScanner.restore(const bytes state) {
     row = 0;
     column = 0;
     imp_row = -1;
@@ -261,7 +261,7 @@ int YamlScanner.close_block() {
 }
 
 // the variant of a token for where the scanner is (-1: it has none), if it is valid; -1 otherwise
-int YamlScanner.variant(List<bool> valid, int on_row, int deeper, int same) {
+const int YamlScanner.variant(const List<bool> valid, int on_row, int deeper, int same) {
     int symbol = -1;
     if (place == AT_R) {
         symbol = on_row;
@@ -319,7 +319,7 @@ int YamlScanner.scan_tag_char(GRV_scan.ScanLexer lexer) {
 }
 
 // advance over `word` as far as the text agrees with it
-bool YamlScanner.did_consume(GRV_scan.ScanLexer lexer, List<int> word) {
+bool YamlScanner.did_consume(GRV_scan.ScanLexer lexer, const List<int> word) {
     for (int letter in word) {
         if (lexer.lookahead() != letter) {
             return false;
@@ -674,7 +674,7 @@ int YamlScanner.scan_plain_content(GRV_scan.ScanLexer lexer, bool is_in_block) {
     return SCAN_SUCCESS;
 }
 
-pub int YamlScanner.scan(GRV_scan.ScanLexer lexer, List<bool> valid) {
+pub int YamlScanner.scan(GRV_scan.ScanLexer lexer, const List<bool> valid) {
     now_row = row;
     now_column = column;
     now_char = 0;
@@ -985,7 +985,7 @@ pub int YamlScanner.scan(GRV_scan.ScanLexer lexer, List<bool> valid) {
 }
 
 // a plain scalar, of one line or several; what was read since `begin_column` belongs to it
-int YamlScanner.scan_plain(GRV_scan.ScanLexer lexer, List<bool> valid, int first, int begin_row, int begin_column, int current, bool has_tab_indent) {
+int YamlScanner.scan_plain(GRV_scan.ScanLexer lexer, const List<bool> valid, int first, int begin_row, int begin_column, int current, bool has_tab_indent) {
     int single_block = variant(valid, R_SGL_PLN_STR_BLK, BR_SGL_PLN_STR_BLK, B_SGL_PLN_STR_BLK);
     int single_flow = variant(valid, R_SGL_PLN_STR_FLW, BR_SGL_PLN_STR_FLW, -1);
     int many_block = variant(valid, R_MTL_PLN_STR_BLK, BR_MTL_PLN_STR_BLK, -1);

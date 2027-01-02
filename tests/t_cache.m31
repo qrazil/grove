@@ -34,7 +34,7 @@ void clean(str path) {
     }
 }
 
-bool is_same(List<int> left, List<int> right) {
+bool is_same(const List<int> left, const List<int> right) {
     if (left.size() != right.size()) {
         return false;
     }
@@ -46,7 +46,7 @@ bool is_same(List<int> left, List<int> right) {
     return true;
 }
 
-bool is_sets_same(List<List<int>> left, List<List<int>> right) {
+bool is_sets_same(const List<List<int>> left, const List<List<int>> right) {
     if (left.size() != right.size()) {
         return false;
     }

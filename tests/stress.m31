@@ -70,7 +70,7 @@ int boundary(str text, int offset) {
     return place;
 }
 
-str state_of(GRV_tree.Tree tree) {
+str state_of(const GRV_tree.Tree tree) {
     if (tree.has_errors()) {
         return "errors";
     }
@@ -302,7 +302,7 @@ void replay(GRV_lexer.Lexer lexer, str path, bool is_shown) {
     print(told + " undo " + verdict(lexer, before + old + after, tree, is_shown));
 }
 
-str verdict(GRV_lexer.Lexer lexer, str text, GRV_tree.Tree tree, bool is_shown) {
+str verdict(GRV_lexer.Lexer lexer, str text, const GRV_tree.Tree tree, bool is_shown) {
     GRV_tree.Tree fresh = GRV_glr.parse(lexer, text);
     str same = "WRONG ";
     if (fresh.full() == tree.full()) {

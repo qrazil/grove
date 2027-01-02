@@ -30,12 +30,12 @@ pub void TagStack.pop() {
 }
 
 /// The innermost open element, "" if there is none.
-pub str TagStack.innermost() {
+pub const str TagStack.innermost() {
     return name[top];
 }
 
 /// The names of the open elements, innermost first.
-pub List<str> TagStack.open() {
+pub const List<str> TagStack.open() {
     List<str> out = [];
     int entry = top;
     while (entry > 0) {
@@ -45,7 +45,7 @@ pub List<str> TagStack.open() {
     return out;
 }
 
-pub bytes TagStack.save() {
+pub const bytes TagStack.save() {
     bytes out = [];
     int rest = top;
     while (rest > 0) {
@@ -55,7 +55,7 @@ pub bytes TagStack.save() {
     return out;
 }
 
-pub void TagStack.restore(bytes state) {
+pub void TagStack.restore(const bytes state) {
     top = 0;
     for (int index in 0 .. state.size()) {
         top = top * 256 + state[state.size() - 1 - index];

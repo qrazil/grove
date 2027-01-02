@@ -32,7 +32,7 @@ pub type HtmlScanner {
     GRV_scan_tags.TagStack tags = GRV_scan_tags.TagStack();
 }
 
-pub int HtmlScanner.scan(GRV_scan.ScanLexer lexer, List<bool> valid) {
+pub int HtmlScanner.scan(GRV_scan.ScanLexer lexer, const List<bool> valid) {
     if (valid[RAW_TEXT] && !valid[START_TAG_NAME] && !valid[END_TAG_NAME]) {
         return scan_raw_text(lexer);
     }
@@ -69,7 +69,7 @@ pub int HtmlScanner.scan(GRV_scan.ScanLexer lexer, List<bool> valid) {
     return -1;
 }
 
-int HtmlScanner.scan_raw_text(GRV_scan.ScanLexer lexer) {
+const int HtmlScanner.scan_raw_text(GRV_scan.ScanLexer lexer) {
     if (tags.innermost() == "") {
         return -1;
     }
@@ -163,11 +163,11 @@ int HtmlScanner.scan_self_closing(GRV_scan.ScanLexer lexer) {
     return SELF_CLOSING_TAG_DELIMITER;
 }
 
-pub bytes HtmlScanner.save() {
+pub const bytes HtmlScanner.save() {
     return tags.save();
 }
 
-pub void HtmlScanner.restore(bytes state) {
+pub void HtmlScanner.restore(const bytes state) {
     tags.restore(state);
 }
 

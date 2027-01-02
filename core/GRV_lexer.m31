@@ -239,7 +239,7 @@ int Lexer.step(int state, int code_point) {
 }
 
 // is the (cached) transition of `state` on `code_point` a pure skip
-bool Lexer.is_skip_step(int state, int code_point) {
+const bool Lexer.is_skip_step(int state, int code_point) {
     if (code_point < ROW) {
         return row_skip[state * ROW + code_point] == 1;
     }
@@ -432,7 +432,7 @@ pub void Lexer.scan(str text, int position, int valid) {
     }
 }
 
-str set_key(List<int> members) {
+str set_key(const List<int> members) {
     str out = "";
     for (int member in members) {
         out = out + str(member) + ",";

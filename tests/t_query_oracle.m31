@@ -26,7 +26,7 @@ str read_or_empty(str path) {
     }
 }
 
-int row_of(List<int> starts, int position) {
+int row_of(const List<int> starts, int position) {
     int low = 0;
     int high = starts.size() - 1;
     while (low < high) {

@@ -43,7 +43,7 @@ int Rx.add(int rx_kind, int argument, List<int> children) {
 
 /* class ranges are kept per class node in `low`/`high`, delimited by `arg`
  * (the first range) and `members[node]` holding [count] */
-int Rx.add_class(List<int> lows, List<int> highs, bool is_negated) {
+int Rx.add_class(const List<int> lows, const List<int> highs, bool is_negated) {
     int node = add(R_CLASS, low.size(), [lows.size()]);
     for (int i in 0 .. lows.size()) {
         low.push(lows[i]);
@@ -61,7 +61,7 @@ type PatternParser {
     int position = 0;
 }
 
-int PatternParser.peek() {
+const int PatternParser.peek() {
     if (position < source.size()) {
         return source.byte_at(position);
     }
@@ -263,7 +263,7 @@ pub type Lexer {
     Map<str, int> compiled = {};
 }
 
-List<int> Lexer.rx_step(int node, List<int> starts) {
+const List<int> Lexer.rx_step(int node, List<int> starts) {
     List<int> out = [];
     int type_kind = regex.kind[node];
     if (type_kind == R_CHAR || type_kind == R_ANY || type_kind == R_CLASS) {

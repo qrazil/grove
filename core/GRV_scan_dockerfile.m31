@@ -80,7 +80,7 @@ bool DockerfileScanner.can_scan_marker(GRV_scan.ScanLexer lexer) {
 }
 
 // the delimiter of the first open heredoc, or one of its lines
-int DockerfileScanner.scan_content(GRV_scan.ScanLexer lexer, List<bool> valid) {
+int DockerfileScanner.scan_content(GRV_scan.ScanLexer lexer, const List<bool> valid) {
     if (heredocs.size() == 0) {
         is_in_heredoc = false;
         return -1;
@@ -120,7 +120,7 @@ int DockerfileScanner.scan_content(GRV_scan.ScanLexer lexer, List<bool> valid) {
     return HEREDOC_LINE;
 }
 
-pub int DockerfileScanner.scan(GRV_scan.ScanLexer lexer, List<bool> valid) {
+pub int DockerfileScanner.scan(GRV_scan.ScanLexer lexer, const List<bool> valid) {
     if (valid[ERROR_SENTINEL] && is_in_heredoc) {
         return scan_content(lexer, valid);
     }
@@ -141,7 +141,7 @@ pub int DockerfileScanner.scan(GRV_scan.ScanLexer lexer, List<bool> valid) {
     return -1;
 }
 
-pub bytes DockerfileScanner.save() {
+pub const bytes DockerfileScanner.save() {
     bytes out = [flag_byte(is_in_heredoc), flag_byte(is_stripping)];
     for (bytes delimiter in heredocs) {
         // delimiters that do not fit are dropped

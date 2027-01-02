@@ -22,7 +22,7 @@ pub interface Scanner {
     /** Try to produce one of the valid external tokens at the lexer's position; its index, or -1. */
     int scan(ScanLexer lexer, List<bool> valid);
     /// The scanner's state as bytes (at most 1024).
-    bytes save();
+    const bytes save();
     /// Put a state back; an empty one is the initial state.
     void restore(bytes state);
 }
@@ -36,7 +36,7 @@ pub type ScanLexer {
 }
 
 /// The code point at the lexer's position, 0 at the end of the text.
-pub int ScanLexer.lookahead() {
+pub const int ScanLexer.lookahead() {
     if (position >= text.size()) {
         return 0;
     }
@@ -59,7 +59,7 @@ pub int ScanLexer.lookahead() {
     return value;
 }
 
-pub bool ScanLexer.is_at_end() {
+pub const bool ScanLexer.is_at_end() {
     return position >= text.size();
 }
 
@@ -92,7 +92,7 @@ pub void ScanLexer.mark_end() {
 }
 
 /// Where the token ends: the last mark, or the position.
-pub int ScanLexer.token_end() {
+pub const int ScanLexer.token_end() {
     if (marked_end >= 0) {
         return marked_end;
     }

@@ -135,7 +135,7 @@ type Doc {
 }
 
 // the rows whose layers are wanted: the window and as many rows on both sides
-int Doc.first_wanted() {
+const int Doc.first_wanted() {
     int first = first_row * 2 - last_row - 1;
     if (first < 0) {
         return 0;
@@ -143,7 +143,7 @@ int Doc.first_wanted() {
     return first;
 }
 
-int Doc.last_wanted() {
+const int Doc.last_wanted() {
     int last = last_row * 2 - first_row + 1;
     if (last >= starts.size()) {
         return starts.size() - 1;
@@ -159,7 +159,7 @@ void Doc.restart_layers() {
 }
 
 // start offset of every line of `lines` joined with "\n"
-List<int> line_starts(List<str> lines) {
+List<int> line_starts(const List<str> lines) {
     List<int> starts = [];
     int position = 0;
     for (str line in lines) {
@@ -172,7 +172,7 @@ List<int> line_starts(List<str> lines) {
     return starts;
 }
 
-int offset_of(List<int> starts, int row, int column, int size) {
+int offset_of(const List<int> starts, int row, int column, int size) {
     if (row < 0) {
         return 0;
     }
@@ -186,7 +186,7 @@ int offset_of(List<int> starts, int row, int column, int size) {
     return position;
 }
 
-int row_of(List<int> starts, int position) {
+int row_of(const List<int> starts, int position) {
     int low = 0;
     int high = starts.size() - 1;
     while (low < high) {
@@ -231,7 +231,7 @@ pub void Backend.add_queries(str language, str kind, str text) {
     }
 }
 
-pub bool Backend.has_language(str language) {
+pub const bool Backend.has_language(str language) {
     match (languages.get(language)) {
         case Some(Language known): {
             return !known.is_failed;
@@ -243,7 +243,7 @@ pub bool Backend.has_language(str language) {
 }
 
 /// Why a language failed to load, or "" (for logs; the editor just sees no answers).
-pub str Backend.error_of(str language) {
+pub const str Backend.error_of(str language) {
     match (languages.get(language)) {
         case Some(Language known): {
             return known.error_text;
@@ -263,7 +263,7 @@ pub void Backend.parse(int document, str language, List<str> lines) {
     }
 }
 
-pub void Backend.edit(int document, Edit change, List<str> lines) {
+pub void Backend.edit(int document, const Edit change, List<str> lines) {
     match (docs.get(document)) {
         case None: {
             return;
@@ -309,7 +309,7 @@ pub void Backend.edit(int document, Edit change, List<str> lines) {
     }
 }
 
-pub int Backend.version(int document) {
+pub const int Backend.version(int document) {
     match (docs.get(document)) {
         case Some(Doc doc): {
             return doc.version;
@@ -390,7 +390,7 @@ void Backend.load_step(Language language) {
 }
 
 // the last step: the lexer and the queries
-void Backend.use_table(Language language, GRV_lr.Table table) {
+const void Backend.use_table(Language language, GRV_lr.Table table) {
     language.decoder = Option<GRV_cache.Decoder>.None;
     if (table.is_failed) {
         language.is_failed = true;
@@ -963,7 +963,7 @@ pub int Backend.indent(int document, int row) {
 }
 
 // the capture `one` as a span at `range`, its `#offset!` added; names that start with `_` are the query's own
-void add_span(List<Span> out, GRV_query.Found one, Range range) {
+void add_span(List<Span> out, const GRV_query.Found one, Range range) {
     if (one.name.starts_with("_")) {
         return;
     }
@@ -983,7 +983,7 @@ int positive(int value) {
 
 /* The language of an injection.content capture: the pattern's `injection.language` property, or the text of the
  * match's `@injection.language` capture or of the one a `#set-lang-from-...!` directive names; "" if there is none. */
-str injected_language(GRV_query.Query query, List<GRV_query.Found> hits, GRV_query.Found content, str text) {
+str injected_language(const GRV_query.Query query, const List<GRV_query.Found> hits, const GRV_query.Found content, str text) {
     Map<str, str> properties = query.properties[content.pattern];
     if (properties.contains("injection.language")) {
         return properties.get("injection.language").or("");
@@ -1004,7 +1004,7 @@ str language_named(str written) {
     return LANGUAGE_ALIASES.get(name).or(name);
 }
 
-Range range_of(List<int> starts, int start, int stop) {
+Range range_of(const List<int> starts, int start, int stop) {
     int start_row = row_of(starts, start);
     int stop_row = row_of(starts, stop);
     return Range(start_row, start - starts[start_row], stop_row, stop - starts[stop_row]);
